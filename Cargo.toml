@@ -4,7 +4,7 @@ version = "0.1.0"
 authors = ["Rover1218"]
 description = "An island, a dock and a Start menu for Windows 11, made from PixelPerch"
 license = "MIT"
-repository = "https://github.com/tarikokutan-debug/shore"
+repository = "https://github.com/tarikolabs/shore"
 edition = "2024"
 
 [dependencies]

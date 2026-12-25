@@ -1,7 +1,7 @@
 # Privacy
 
 Last changed: 25 December 2026. This is for Shore, as downloaded from
-[its page on GitHub](https://github.com/tarikokutan-debug/shore).
+[its page on GitHub](https://github.com/tarikolabs/shore).
 
 **In short:** Shore has no account, no advertising and no tracking. Its makers
 receive nothing about you. What the app keeps stays on your PC.
@@ -53,5 +53,5 @@ anyone else.
 
 ## Questions
 
-[Open an issue](https://github.com/tarikokutan-debug/shore/issues). Don't put anything private in it: everyone can read
+[Open an issue](https://github.com/tarikolabs/shore/issues). Don't put anything private in it: everyone can read
 it.

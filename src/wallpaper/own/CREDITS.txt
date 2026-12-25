@@ -12,4 +12,4 @@ new-york-dusk.jpg
 
 The photos of the other themes are not in the program. Shore fetches them from
 Wikimedia Commons when you ask for them; the README names their makers:
-https://github.com/tarikokutan-debug/shore#source-and-licence
+https://github.com/tarikolabs/shore#source-and-licence

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the [latest release](https://github.com/tarikokutan-debug/shore/releases/latest) of Shore gets fixes. Shore
+Only the [latest release](https://github.com/tarikolabs/shore/releases/latest) of Shore gets fixes. Shore
 doesn't update itself, so please check that a problem is still there in it.
 
 ## Reporting a problem
@@ -10,7 +10,7 @@ doesn't update itself, so please check that a problem is still there in it.
 Please **don't** describe a security problem in a public issue.
 
 Report it privately instead:
-[Security → Report a vulnerability](https://github.com/tarikokutan-debug/shore/security/advisories/new). If GitHub
+[Security → Report a vulnerability](https://github.com/tarikolabs/shore/security/advisories/new). If GitHub
 doesn't offer that, open an issue that only says you found a security problem,
 without any details, and you'll be told where to send them.
 

@@ -6,9 +6,9 @@
 
 **An island, a dock and a Start menu for Windows 11, inspired by the coast.**
 
-### [⬇ Download Shore (portable zip)](https://github.com/tarikokutan-debug/shore/releases/latest/download/Shore-x64.zip)
+### [⬇ Download Shore (portable zip)](https://github.com/tarikolabs/shore/releases/latest/download/Shore-x64.zip)
 
-Nothing to install: unzip and run. [All releases](https://github.com/tarikokutan-debug/shore/releases)
+Nothing to install: unzip and run. [All releases](https://github.com/tarikolabs/shore/releases)
 
 </div>
 
@@ -58,7 +58,7 @@ which is also built into Shore.
 
 ## Getting started
 
-1. Download [Shore-x64.zip](https://github.com/tarikokutan-debug/shore/releases/latest/download/Shore-x64.zip)
+1. Download [Shore-x64.zip](https://github.com/tarikolabs/shore/releases/latest/download/Shore-x64.zip)
    and unzip it.
 2. Put the `Shore` folder somewhere it can stay, such as Documents.
 3. If Ada or PixelPerch is running, close it: they can't run beside Shore.
@@ -105,7 +105,7 @@ The wallpapers were chosen from
 hold no copies of them, only their addresses; Shore fetches one when it is shown.
 They belong to their artists and photographers, and the collections name no
 licence, so use them for your own desktop only. Is one of them yours and you don't
-want it listed? [Open an issue](https://github.com/tarikokutan-debug/shore/issues)
+want it listed? [Open an issue](https://github.com/tarikolabs/shore/issues)
 and it goes.
 
 The themes' photos come from Wikimedia Commons and are cropped to your screen. The

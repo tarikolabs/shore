@@ -34,9 +34,9 @@ fn named(build: Option<&'static str>) -> &'static str {
     build.filter(|b| !b.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
-pub const PAGE: &str = "https://github.com/tarikokutan-debug/shore";
+pub const PAGE: &str = "https://github.com/tarikolabs/shore";
 /// Every version of this copy, the newest first.
-const RELEASES: &str = "https://github.com/tarikokutan-debug/shore/releases";
+const RELEASES: &str = "https://github.com/tarikolabs/shore/releases";
 /// Where the newest release keeps its files. Set while building to try
 /// updates without GitHub.
 const FEED: &str = match option_env!("PIXELPERCH_FEED") {

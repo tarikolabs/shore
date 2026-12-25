@@ -1,6 +1,6 @@
 # Shore: notes for coding agents and contributors
 
-Shore began on 2026-12-23 as a copy of Ada (`tarikokutan-debug/ada`), itself made
+Shore began on 2026-12-23 as a copy of Ada (`tarikolabs/ada`), itself made
 from PixelPerch. Below, "PixelPerch" and "the owner's releases" mean that
 project; "This personal copy" says what is different here.
 
