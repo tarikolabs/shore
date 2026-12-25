@@ -1,4 +1,8 @@
-# PixelPerch: notes for coding agents and contributors
+# Shore: notes for coding agents and contributors
+
+Shore began on 2026-12-23 as a copy of Ada (`tarikokutan-debug/ada`), itself made
+from PixelPerch. Below, "PixelPerch" and "the owner's releases" mean that
+project; "This personal copy" says what is different here.
 
 A Dynamic-Island-style notch and a taskbar replacement ("the dock") for
 Windows 11. One Rust program of about 3 MB, no framework, no web view. The
@@ -13,9 +17,8 @@ cargo test --quiet                      # all tests; about half a minute
 cargo build --release                   # 1 to 4 minutes (LTO)
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1    # build, then install to .\app and start
 python scripts\pictures.py              # draws docs\pictures again (needs Pillow)
+python scripts\shore-pictures.py <folder>   # docs\shore, the README's pictures (drawn in English, `NP_LANG=en`), from a build's shots.zip
 python scripts\film.py                  # the README's film, link.png and dist\film.mp4 (needs ffmpeg too)
-powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.2.3 -Notes "..." -Publish
-powershell -ExecutionPolicy Bypass -File scripts\store.ps1      # the Microsoft Store's package, into dist
 ```
 
 - Rust 2024, `windows` crate 0.101, MSVC toolchain. `.cargo/config.toml` links
@@ -23,13 +26,8 @@ powershell -ExecutionPolicy Bypass -File scripts\store.ps1      # the Microsoft 
 - `#[ignore]`d tests touch the real PC (they read windows, start Office or
   LibreOffice, play with the tray). Read one before running it. Those called
   `picture_...` only draw pictures and are safe.
-- On the owner's PC, Rust is in `E:\Rust` and everything the build writes
-  belongs on `E:`, never on `C:`. `install.ps1` and `release.ps1` set this up.
-  For cargo by hand, set:
-  `RUSTUP_HOME=E:\Rust\rustup`, `CARGO_HOME=E:\Rust\cargo`,
-  `TEMP` and `TMP` = `<repo>\.tmp`, and put `E:\Rust\cargo\bin` on `PATH`.
-- `app\`, `.tmp\`, `dist\` and `target\` are not in git. `app\` is the owner's
-  own installed copy, **with their settings and history in `app\data`**.
+- `app\`, `.tmp\`, `dist\` and `target\` are not in git. `app\` is an
+  installed copy, **with its user's settings and history in `app\data`**.
 
 ## How it is put together
 
@@ -77,11 +75,138 @@ comments and order stay.
 | `popups/` | volume, brightness, Caps Lock and so on, and keeping Windows' own popups away |
 | `preview/` | Space on a file in Explorer |
 | `taskbar/` | the dock |
+| `start/` | Shore's own Start |
 | `settings/` | the Settings window |
 | `setup/`, `update/` | installing, package identity, removing; updates |
 | `kept.rs`, `net.rs`, `log.rs`, `support.rs`, `autostart.rs` | small files in `data\`, web requests, debug output (never to disk), "this PC doesn't have that", starting with Windows |
 
 Every file starts with a `//!` comment saying what it is for. Read that first.
+
+## This personal copy
+
+Branch `main` differs from PixelPerch's releases:
+
+- **It is called Shore**, an app of its own beside Ada: its own exe
+  (`shore.exe`, `Shore.exe` in the zip), window classes, mutex, Run entry and
+  `data`. Only `setup/identity.rs`, `update/` and `store.rs` keep PixelPerch's
+  names, as signed files name them. The icon is `res/shore.ico` and
+  `res/shore.svg`, both written by `scripts/shore-icon.py`. The version is in
+  `Cargo.toml`, `Cargo.lock` and, by hand, `res/app.rc`. The licence and the
+  first author's name stay.
+- **Not beside Ada or PixelPerch** (`OTHERS_CLASS` in `main.rs`): both would
+  take the taskbar's place, so Shore says so and ends. They don't look for Shore.
+- **The look** (the themes are in `config/mod.rs`, the first drafts in git history): islets that float
+  clear of the screen's edges, deep sea `#0C3D4D`, sand `#F4D596`, foam
+  `#F8F2E4`. The open island has its named sections in an islet below it
+  (`ui/nav.rs`: Today, Apps, Tools, Clipboard, Controls, All). One window may
+  hold several pieces of glass: `IslandVisual::set_pieces` cuts them, with the
+  desktop seen (but not clicked) between them.
+- **The dock is two islets and on by default** (`taskbar/layout.rs`): Start with
+  the apps, and the tray with the clock. The search button is off
+  (`[taskbar] search`): Start searches.
+- **A city's skyline** (`taskbar/skyline.rs`, New York's; `taskbar/cities.rs`, the
+  others; `[taskbar] skyline`, on) is the dock's roofline: our own points per
+  building, cut into the glass by `IslandVisual::set_outlines`. `Config::skyline`
+  says which: the theme's (`Theme::city`; only Shore's and the cities' have one), any
+  city whatever the theme (`[taskbar] roofline`), or none with `skyline` off, the
+  classic straight dock. Settings, Appearance offers them above the themes; keep
+  skyline and colours apart. What can't be cut from the
+  glass (cables, wheels, snow, fireworks) is a `Detail`, drawn over it. Only
+  while islets float at the bottom (`sky_of`). The buttons keep to the body
+  below it; `part_on_screen` includes the sky, so what opens from a button
+  opens above the roofs.
+- **City themes** (`builtin_themes`): ten cities and the New Year (trees, snow
+  and fireworks, nothing religious), after the older themes. `wallpaper/themed.rs`
+  names each one's two photos, one by day and one by night. Settings asks at the
+  foot of the page after a click on the theme: both, one, or neither. Only a yes
+  fetches them (Wikimedia Commons, free licences, the makers named) and puts one
+  up through `wallpaper::choose_theirs`, which keeps the user's own.
+  A yes ends "Daily". The desktop is never changed by a theme alone.
+- **Day and night** (`[wallpapers] day_night`; `wallpaper/daylight.rs`): after
+  "Day and night", a timer (`TIMER_SKY` in `app.rs`) swaps a theme's photo for the
+  other one at sunrise and sunset in the weather's place if that is in Turkey, else
+  at 7 and 19. A screen that shows anything else is left alone, and choosing a
+  picture by hand ends it.
+- **One clock** (`presence::one_clock`): while the dock shows the time, the
+  closed island is its thin line; a running timer or a dock without a clock
+  brings the island's back.
+- **Soft corners, no pills** (`painter::corner`): every `round_rect` is held to
+  10 DIP and less on low shapes, whatever its panel asks for; switches and dots
+  stay round. `Painter::glass` draws exactly what it is told.
+- **Start is Shore's own** (`start/`; `[taskbar] own_start`, on): `view.rs` draws
+  and is pure, `mod.rs` is the window. The dock's Start
+  button opens it, its search field ready to type in; the
+  Windows key always opens Windows' own, and a right click keeps Win+X. The
+  owner decided so: "our own Start" declined below was PixelPerch's decision.
+  Its state is borrowed only while it works; what a click starts runs after
+  that. Restart and shut down need a second click.
+- **For people in Turkey**: official holidays and their eves
+  (`calendar/holidays.rs`; religious days are a table by year, so it must be
+  extended), links to official sites in Start (only in Turkish), IBAN, tax and
+  identity numbers checked in ready texts (`clipboard/numbers.rs`, offline),
+  search that takes "isik" for "Işık" (`search::fold`), and exchange rates and
+  prayer times (`widgets/turkey.rs`), which start off. The rates come from the
+  central bank; the times are worked out here and tested within two minutes.
+- **A city photo every day** (`wallpaper/today.rs`) in Today and in Start, from
+  those already here: it fetches nothing.
+- **Every screen has a brightness** (`controls/dim.rs`): one that neither WMI
+  nor DDC/CI reaches is dimmed by a black, click-through window. After the
+  last one the chip offers all of them together (`Screen::All`).
+- **Day, evening, presentation** (`[controls]`): three buttons beside the
+  battery in Quick Controls put one level on every screen.
+- **Wallpapers, My folder** (`wallpaper/mine.rs`): pictures from
+  `wallpapers.folder` (or `data\my-wallpapers`), else Windows' own. Needs no
+  network. What failed online is shown with Windows' code.
+- **Wallpapers from GitHub** (`wallpaper/github.txt`): PixelPerch's services
+  don't open on every network. The list names chosen pictures of two collections, each at
+  one commit, sorted into sections by eye; what isn't fit for an office or too
+  small was left out, so look at a picture before adding it. GitHub has no
+  small ones: a card takes the whole picture, hence a window of 24 that moves
+  by 3 a day. `cargo test live_wallpapers -- --ignored` fetches them all.
+  City comes first and holds real photos only; drawn or rendered cities go in
+  Drawings. The owner cares most for these: never drop any.
+- **No Notifications tab** (`GONE_PANELS` in `config/mod.rs`): the owner took
+  it out; the code stays, but no panel is made, so neither notification pop-ups
+  nor the dock's notification badges come.
+- **Built-in wallpapers** (`wallpaper/own/`, `BUILT_IN` in `sources.rs`): two
+  photos of New York in the program (`in-…` ids), first in their section every
+  day. Their makers and licences are in `own/CREDITS.txt`, which goes into the zip
+  as `PHOTOS.txt`. Add only pictures whose licence allows it, few, under 3 MB each.
+- **The AI tab is the Apps tab**: the config still calls it `ai`. The built-in
+  assistants start hidden, and Settings offers every app on the PC. Tiles may
+  also be folders (their path ends in `\`) and documents of a few kinds, never
+  scripts. "Start work" opens all marked `work = true`.
+- **Ready texts** (`clipboard/ready.rs`): the last tab of the clipboard. A click
+  copies one; they are sealed in `data\texts.json` and stay out of the history.
+- **A wallpaper per screen** (`wallpaper/`): the button over the cards says which
+  screen a click is for. A screen's own picture is copied before that screen
+  changes, and going back leaves alone the screens that show the user's own.
+  Choosing for one screen ends "Daily", which changes them all.
+- **Text from the screen** (`tools/ocr.rs`): Windows' own recognition, offline;
+  the picture isn't kept, and what it says is never logged.
+- **Join a meeting** (`calendar/join.rs`): the link comes from somebody else's
+  invitation, so only https links to the listed meeting pages are taken. Shown
+  on the event, in the note before it and once more as it starts.
+- **No updates** (`PERSONAL` in `update/mod.rs`): the address and the key in
+  `update/` are PixelPerch's, whose release would undo this. Never switch it on
+  without an address and a key of Shore's own.
+- Only Turkish has the new words; other languages show them in English.
+- **Settings follow a new copy** (`setup/carry.rs`): started from a folder never
+  used before, Shore copies `data` from the copy that ran, or else the one in
+  the Run entry. It never overwrites and takes `config.toml` last.
+  `data\version.txt` marks a folder as used; a source without it (up to Shore 10)
+  leaves its `theme` behind, as those versions had no colours of Shore's own.
+- **Search answers questions** (`search/convert.rs`, pure): numbers as Turks write
+  them, percentages, VAT (20 % unless typed), units, and dollars and euros from the
+  rates kept in `widgets/turkey.rs`, which Start asks for only when they are
+  switched on. Turkish words for Windows' pages are in `pages::in_turkish`, and
+  phrases are compared through `fold`. `Target::Tab` opens a tab of the island.
+- **Settings wears the theme's colour** (`ground` in `settings/window.rs`), as dark
+  as white words need; grey themes keep Windows' Mica.
+- `.github/workflows/personal-build.yml` tests it and makes the portable zip, on
+  `main` and on `work`; only `main` is released. `look.yml` starts a build on a real
+  desktop beside an old copy and puts screenshots into its log
+  (`gh workflow run look.yml -f run=<id of a build>`; without it, the newest release).
 
 ## The dock
 
@@ -91,6 +216,10 @@ Every file starts with a `//!` comment saying what it is for. Read that first.
   and fades; the bars get it from the config, popups from the thread-local
   `taskbar::pace()`, the zoom from `Lens::step(pace)`.
 
+- **One copy at a time** (`main.rs`): the same file started again shows the
+  running one; a copy from another file ends it and takes its place, so an old
+  copy that starts with Windows can't stand in for a new one. Settings shows
+  the release number (`SHORE_BUILD`, set by the workflow).
 - **Hiding Windows' taskbar** (`explorer.rs`): it is set to auto-hide and its
   windows are hidden. What it was before goes into `data\taskbar-hidden.txt`
   *first*, so every way out can restore it: quitting, the next start, and the
@@ -190,69 +319,18 @@ gives it to the exe in its folder.
 - The setup runs in the downloads folder and asks for an administrator, so it
   loads DLLs only from System32 (`build.rs`, `setup::run`). Keep that.
 
-**Updates** (`src/update/`). 20 seconds after the start and then every ten
+**Updates** (`src/update/`; switched off in Shore, see above). 20 seconds after the start and then every ten
 minutes, the app reads `update.json` from the newest GitHub release. It holds
 the version, size, SHA-256 and an ECDSA P-256 signature over all three, checked
 with `res\update-key.txt`. A newer version is fetched, checked, and offered; it
 is installed only on a click.
 
+- Never print, commit or upload a private update key.
 - `signed_text` in `update/offer.rs` and the text in `scripts\sign-update.ps1`
   must stay the same.
 - To try updates without GitHub, build with `PIXELPERCH_FEED` set to an address
   such as `http://127.0.0.1:8765/` and serve the two files there. `release.ps1`
   clears that variable.
-
-## Making a release
-
-1. Everything committed, tests green, on the branch that is pushed.
-2. The update key is in `..\PixelPerch-Keys\update-key.txt`, next to the
-   repository, never inside it. **Never print, commit or upload it.** If it is
-   lost, installed copies can't be updated any more. Don't run `make-keys.ps1`
-   on a PC without it: that would make a different key.
-3. `scripts\release.ps1 -Version X.Y.Z -Notes "..." -Publish` (with `-Gh <path>`
-   if the GitHub CLI isn't on `PATH`). It sets the version in `Cargo.toml`,
-   tests, builds, signs, commits, tags, pushes, and creates the release with
-   both files. Without `-Publish` it only fills `dist\`.
-4. If it stops after the tag was pushed, create the release by hand with the
-   files in `dist\`:
-   `gh release create vX.Y.Z dist\PixelPerch-Setup.exe dist\update.json --latest`.
-5. A release must always have both files, under exactly these names.
-
-## The Microsoft Store's copy
-
-Live since 2026-12-08: https://apps.microsoft.com/detail/9P2959VB9726. A new
-version is a GitHub release and one upload there (Partner Center, **Start
-update**, Packages), which only the owner can do.
-
-`cargo --features store`, built and packed by `scripts\store.ps1` into
-`dist\PixelPerch-Store-<version>.msix`. It is unsigned: the Store signs it. What
-to fill in there is in `package\store\listing.md`; its pictures come from
-`python scripts\pictures.py store`. `src/store.rs` is the only new module;
-everywhere else, look for `STORE`. What is different, and why:
-
-- **No setup, no updater, no certificate.** Windows installs, updates and
-  removes it, and the package itself gives the identity. `build.rs` leaves the
-  `<msix>` line out of the manifest.
-- **Files** are in the package's local folder, as its own folder is read-only.
-  Text is sealed for the Windows account (`kept.rs`): Store policy 10.5.4 asks
-  for encryption. Copies from password managers are left out at first.
-- **Starting with Windows** is the manifest's `startupTask`, not a Run entry.
-- **Registry values are written by Windows' reg.exe** (`controls/registry.rs`).
-  What a packaged app writes itself goes to a private registry that Windows
-  never reads. A process from outside the package doesn't have that, but our own
-  exe always belongs to the package, however it is started.
-- **Quick Controls switch directly, as in the normal copy.** The owner decided
-  so, knowing that policy 10.2.8 asks for official ways and that night light,
-  nearby sharing, energy saver, airplane mode and mono audio have none. If
-  Microsoft objects, let that tile open its page in Windows' Settings.
-- **It is told before it is removed or updated**: `WM_ENDSESSION` with
-  `ENDSESSION_CLOSEAPP`. Then it quits and gives Windows' taskbar back
-  (`is_being_closed`). The watchdog can't: Windows ends it too. After an update
-  Windows opens the app again (`come_back_after_updates`).
-
-It has its own target folder, so it can't end up in a release. Run the tests in
-both variants. When `PRIVACY.md` stops being true, change it: the Store links to
-it.
 
 ## Decisions already made
 
@@ -388,40 +466,6 @@ lines (`Row::fit` in `calendar/panel.rs`). `calendar/feeds.rs`
 keeps the links sealed with DPAPI in `data\calendars.json`, fetches every 30
 minutes on its own thread and holds the events in memory only. The secret link
 is never logged or shown. Settings' page is `settings/calendars.rs`.
-
-## Where it stands
-
-The owner's list of features is complete as of 1.1.3. They asked for no further
-suggestions: fix what is reported, and build something new only when asked.
-Since then, work follows GitHub issues: each fix is its own commit naming the
-issue, the issue is closed with "coming in the next update", and releases
-gather several days of fixes.
-
-Latest release: 1.3.0 (2026-12-16), the most stable one so far, and about 2.9 MB
-instead of 5.2. New in it, and where it is:
-
-- **Opacity** (`[island] opacity`, 20 to 100): `Theme::with_opacity`. One the
-  user chose skips the minimum `render::glass_tint` keeps when there is no blur.
-- **Windows accent colour** (`[general] windows_accent`): for themes without an
-  accent of their own; it follows when Windows' changes.
-- **Hidden closed island** (`[island] idle = "hidden"`).
-- **Drive cards** (`widgets/drives.rs`) open the drive in File Explorer.
-- **Smooth wheel and a thin scrollbar** in the island's lists.
-- **Tray icons on every screen** (`[taskbar] tray = "all"`), Jump Lists, and
-  previews through Windows' own handlers: see "The dock" above.
-- The island follows the pointer to another screen while a fullscreen app hides
-  it, and screens whose brightness can't be set are remembered, not asked again
-  at every start.
-
-Updates come about once a week. Open issues and pull requests are looked at
-every 7 days. A pull request does one thing and names its issue (`Fixes #123`).
-
-The setup and the portable copy on GitHub stay free. The Microsoft Store's copy
-is changing to a one-time 1.99 USD: the same app with the same features, so
-never build anything for only one of them.
-
-The wiki is a git repository of its own (`PixelPerch.wiki.git`, branch
-`master`); when the README or a decision changes, so does it.
 
 ## Not proven yet
 

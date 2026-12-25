@@ -27,6 +27,7 @@ const GAP: f32 = 8.0;
 const PAD: f32 = 14.0;
 const RADIUS: f32 = 16.0;
 const SHOT_W: f32 = 244.0;
+const SHOT_GAP: f32 = 5.0;
 const HEAD: f32 = 20.0;
 const BUTTON_H: f32 = 32.0;
 const CHIP_H: f32 = 28.0;
@@ -36,6 +37,7 @@ const BUTTON_ALPHA: u8 = 0x1C;
 
 const GLYPH_AREA: char = '\u{EF20}';
 const GLYPH_SCREEN: char = '\u{E7F4}';
+pub const GLYPH_TEXT: char = '\u{E8D2}';
 const GLYPH_FOLDER: char = '\u{E838}';
 const GLYPH_FILES: char = '\u{E896}';
 const GLYPH_CLOSE: char = '\u{E711}';
@@ -48,6 +50,8 @@ pub enum ToolAction {
     /// A screenshot of an area or window, or of the whole screen.
     Area,
     Screen,
+    /// The writing in an area or window.
+    Text,
     OpenShot(usize),
     /// The folder the screenshots are in.
     Folder,
@@ -203,9 +207,14 @@ impl ToolsPanel {
         p.text(&self.key, RectF { h: HEAD, w: inner.w - 28.0, ..inner }, &st);
         corner(p, r, GLYPH_FOLDER, 13.0, ToolAction::Folder, hits);
         let y = inner.y + HEAD + 8.0;
-        let w = (inner.w - GAP) / 2.0;
-        button(p, RectF { x: inner.x, y, w, h: BUTTON_H }, Some(GLYPH_AREA), tr("Area"), ToolAction::Area, hits);
-        button(p, RectF { x: inner.x + w + GAP, y, w, h: BUTTON_H }, Some(GLYPH_SCREEN), tr("Screen"), ToolAction::Screen, hits);
+        let three = [(GLYPH_AREA, tr("Area"), ToolAction::Area), (GLYPH_SCREEN, tr("Screen"), ToolAction::Screen), (GLYPH_TEXT, tr("Text"), ToolAction::Text)];
+        let w = (inner.w - 2.0 * SHOT_GAP) / 3.0;
+        // With long words in some language there is only room for those.
+        let bold = TextStyle { size: 12.5, weight: 600, ..TextStyle::default() };
+        let icons = three.iter().all(|(_, label, _)| p.text_width(label, &bold).ceil() + 23.0 + 6.0 <= w);
+        for (i, (glyph, label, action)) in three.into_iter().enumerate() {
+            button(p, RectF { x: inner.x + i as f32 * (w + SHOT_GAP), y, w, h: BUTTON_H }, icons.then_some(glyph), label, action, hits);
+        }
         let row = RectF { y: y + BUTTON_H + 10.0, h: inner.y + inner.h - y - BUTTON_H - 10.0, ..inner };
         if self.shots.is_empty() {
             let st = TextStyle { size: 12.0, align: Align::Center, ..st };
@@ -235,7 +244,7 @@ impl ToolsPanel {
             Work::Empty => {
                 p.icon(GLYPH_FILES, RectF { h: 30.0, ..inner }, 20.0, theme.subtext);
                 let mid = TextStyle { align: Align::Center, ..soft };
-                p.text(trouble.unwrap_or(tr("Drop pictures, videos or documents here")), line(34.0), &mid);
+                p.text(trouble.unwrap_or(tr("Drop pictures, videos or documents here")), RectF { h: 36.0, ..line(32.0) }, &TextStyle { ellipsis: false, ..mid });
                 let label = tr("Choose files");
                 let w = fit(p, label, 124.0).min(foot.w);
                 button(p, RectF { x: foot.x + (foot.w - w) / 2.0, w, ..foot }, None, label, ToolAction::Choose, hits);
@@ -356,6 +365,7 @@ impl Panel for ToolsPanel {
         match a {
             ToolAction::Area => ctx.tx.send(AppEvent::Screenshot { whole: false }),
             ToolAction::Screen => ctx.tx.send(AppEvent::Screenshot { whole: true }),
+            ToolAction::Text => ctx.tx.send(AppEvent::TextFromScreen),
             ToolAction::OpenShot(i) => {
                 if let Some((file, ..)) = self.shots.get(*i) {
                     system::open(&file.to_string_lossy());
@@ -395,7 +405,7 @@ impl Panel for ToolsPanel {
     fn on_event(&mut self, e: &AppEvent, ctx: &mut Ctx) -> bool {
         let AppEvent::Tool(news) = e else { return false };
         match news {
-            News::DragIn => false,
+            News::DragIn | News::Text(_) => false,
             News::Files(files) => {
                 self.take_files(files);
                 true
@@ -476,6 +486,18 @@ mod tests {
         let o = |failed: &[&str], stopped| rest_text(&Outcome { made: s(&["a"]), failed: s(failed), stopped, ..Default::default() });
         assert_eq!(o(&["D:\\x.png", "D:\\y.png"], false), "Not converted: x.png and 1 more");
         assert!(o(&[], true).starts_with("Stopped"));
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_tools() {
+        use crate::ui::painter::shot;
+        crate::i18n::set_for_pictures();
+        let mut t = ToolsPanel { key: "Ctrl+Print Screen".into(), ..ToolsPanel::new() };
+        shot::tab_as("tr-tools", PanelId::Tools, |p, area, hits| {
+            t.shots = (1..3).map(|i| (PathBuf::from(format!("{i}.png")), shot::landscape(p, 320, 180, i), (1920, 1080))).collect();
+            t.draw(p, area, hits);
+        });
     }
 
     #[test]

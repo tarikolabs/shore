@@ -149,7 +149,10 @@ pub fn save_cut(bytes: &[u8], to: (u32, u32), file: &std::path::Path) -> Result<
         let conv = wic.CreateFormatConverter()?;
         conv.Initialize(&cut, &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut)?;
         let scaler = wic.CreateBitmapScaler()?;
-        scaler.Initialize(&conv, to.0, to.1, WICBitmapInterpolationModeFant)?;
+        // Fant is best for making a picture smaller; a picture smaller than
+        // the screen (a 4K one, say) comes out sharper with cubic.
+        let mode = if to.0 > cw || to.1 > ch { WICBitmapInterpolationModeHighQualityCubic } else { WICBitmapInterpolationModeFant };
+        scaler.Initialize(&conv, to.0, to.1, mode)?;
 
         let out = wic.CreateStream()?;
         out.InitializeFromFilename(&windows::core::HSTRING::from(file), GENERIC_WRITE.0)?;
@@ -270,7 +273,7 @@ mod tests {
         bmp.extend([1, 0, 32, 0]);
         bmp.extend([0u8; 24]);
         bmp.extend(vec![0xFF; (n * n * 4) as usize]);
-        let file = std::env::temp_dir().join(format!("pixelperch-cut-{}.jpg", std::process::id()));
+        let file = std::env::temp_dir().join(format!("shore-cut-{}.jpg", std::process::id()));
         save_cut(&bmp, (16, 9), &file).expect("saved");
         let got = decode_pixels(&std::fs::read(&file).unwrap(), 100).unwrap();
         std::fs::remove_file(&file).unwrap();

@@ -82,6 +82,12 @@ pub fn add(dev: &RenderDevice, aumid: String, size: (u32, u32), pixels: &[u8]) {
     };
 }
 
+/// A made-up picture, for tests that draw.
+#[cfg(test)]
+pub fn pretend(aumid: &str, bmp: ID2D1Bitmap1) {
+    ICONS.with_borrow_mut(|icons| icons.insert(aumid.to_string(), Some(bmp)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

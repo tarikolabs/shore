@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow
 use windows::core::{HSTRING, Result};
 
 /// Our own marker, so copying an item back isn't recorded again.
-pub const INTERNAL_FORMAT: &str = "PixelPerchInternal";
+pub const INTERNAL_FORMAT: &str = "ShoreInternal";
 /// Formats password managers and private apps use to opt out of history.
 pub const PRIVATE_FORMATS: [&str; 2] = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"];
 const OPEN_TRIES: u32 = 3;
@@ -319,6 +319,16 @@ pub enum Payload<'a> {
 
 /// Replaces the clipboard with `p`, marked as ours so it isn't recorded again.
 pub fn write(hwnd: HWND, p: Payload) -> Result<()> {
+    put(hwnd, p, true)
+}
+
+/// Replaces the clipboard with a text that is new here: the history keeps it
+/// like any other copy.
+pub fn write_new(hwnd: HWND, text: &str) -> Result<()> {
+    put(hwnd, Payload::Text(text), false)
+}
+
+fn put(hwnd: HWND, p: Payload, known: bool) -> Result<()> {
     if !open(hwnd) {
         return Err(windows::core::Error::from_thread());
     }
@@ -335,7 +345,7 @@ pub fn write(hwnd: HWND, p: Payload) -> Result<()> {
                 set(CF_DIB.0 as u32, dib)?;
             }
         }
-        set(format(INTERNAL_FORMAT), &[0])
+        if known { set(format(INTERNAL_FORMAT), &[0]) } else { Ok(()) }
     })();
     unsafe {
         let _ = CloseClipboard();

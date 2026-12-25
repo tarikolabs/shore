@@ -1,11 +1,11 @@
 name: Bug report
-description: Something in PixelPerch doesn't work as it should.
+description: Something in Shore doesn't work as it should.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please check the [open issues](https://github.com/Rover1218/PixelPerch/issues) first, in case it's there already.
+        Thanks for reporting! Please check the [open issues](https://github.com/tarikokutan-debug/shore/issues) first, in case it's there already.
         Before you add screenshots, hide anything personal in them (names, files, Wi-Fi networks, messages).
   - type: textarea
     id: what
@@ -28,19 +28,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: PixelPerch version
+      label: Shore version
       description: Settings → Data & about shows it.
-      placeholder: "1.2.9"
-    validations:
-      required: true
-  - type: dropdown
-    id: install
-    attributes:
-      label: How is PixelPerch installed?
-      options:
-        - Setup from GitHub
-        - Portable zip from GitHub
-        - Microsoft Store
+      placeholder: "30"
     validations:
       required: true
   - type: input

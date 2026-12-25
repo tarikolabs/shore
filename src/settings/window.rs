@@ -37,18 +37,21 @@ use super::apps::{self, AppsHit};
 use super::calendars::{self, CalHit, PROVIDERS};
 use super::edit::{toml_array, toml_string};
 use crate::calendar::feeds::{self, Check};
-use super::model::{Control, Page, Row, cards, chosen_language, languages, pages, slider_toml, slider_value, toggle_panel};
+use super::model::{CLASSIC, Control, Page, Row, cards, chosen_language, chosen_skyline, languages, pages, skyline_keys, skylines, slider_toml, slider_value, toggle_panel};
 use super::widgets::{self, INSET, Look, Pointer, R_CARD, R_CONTROL, WHITE, faint, lit};
 use crate::config::{self, Config, Rgba, Theme};
 use crate::i18n::{tr, trf};
 use crate::layout::RectF;
 use crate::log;
+use crate::events::EventSender;
 use crate::render::device::RenderDevice;
+use crate::taskbar::skyline;
 use crate::update::Status;
 use crate::ui::painter::{Align, Painter, TextCache, TextStyle, draw_on};
 use crate::ui::touch;
+use crate::wallpaper::{self, Pick, themed};
 
-const CLASS: PCWSTR = w!("PixelPerchSettings");
+const CLASS: PCWSTR = w!("ShoreSettings");
 const START_W: f32 = 940.0;
 const START_H: f32 = 660.0;
 const MIN_W: f32 = 780.0;
@@ -78,10 +81,11 @@ const NAV_ICON: f32 = 16.0;
 const NAV_BAR_W: f32 = 3.0;
 const NAV_BAR_H: f32 = 16.0;
 /// The Support link's gap from the sidebar's foot, and its heart's colour.
-const SUPPORT_FOOT: f32 = 16.0;
-const SUPPORT_PINK: Rgba = Rgba(0xE0, 0x4F, 0x8A, 0xFF);
 /// The island preview at the top of Appearance.
 const PREVIEW_H: f32 = 122.0;
+/// The question about a theme's picture, and its gap to the window's foot.
+const OFFER_H: f32 = 108.0;
+const OFFER_GAP: f32 = 16.0;
 /// Windows' message when the pointer leaves the window.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// Set in a mouse message's wparam while the left button is down.
@@ -90,6 +94,8 @@ const MK_LBUTTON: usize = 0x0001;
 thread_local! {
     /// The open window, so the tray brings it forward instead of opening a second.
     static OPEN: Cell<isize> = const { Cell::new(0) };
+    /// It is to open on the page where apps are added.
+    static ON_APPS: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone, Debug)]
@@ -101,17 +107,73 @@ enum Hit {
     Slider(usize, RectF),
     Panel(&'static str, bool),
     Theme(String),
+    Skyline(&'static str),
+    Offer(OfferHit),
     Unmute(String),
     /// Keep the clipboard copies of this app again.
     Unskip(String),
     OpenData,
     OpenConfig,
     Project,
-    Support,
     CheckUpdate,
     InstallUpdate,
     Cal(CalHit),
     Apps(AppsHit),
+}
+
+/// What was clicked on the question about a theme's picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum OfferHit {
+    Yes(When),
+    /// The same once more, after it failed.
+    Again,
+    No,
+    /// The user's own picture again.
+    Back,
+    /// Beside the buttons: nothing, but not what is under it either.
+    Card,
+}
+
+/// Which of a theme's two pictures the desktop gets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum When {
+    /// Each at its time.
+    Both,
+    Day,
+    Night,
+}
+
+/// The question whether a theme's pictures may go on the desktop too.
+struct Offer {
+    theme: String,
+    pair: &'static themed::Pair,
+    when: When,
+    now: OfferNow,
+}
+
+impl Offer {
+    fn new(theme: &str) -> Option<Offer> {
+        themed::of(theme).map(|pair| Offer { theme: theme.into(), pair, when: When::Both, now: OfferNow::Asked })
+    }
+
+    /// Who made what is asked about, or what was chosen.
+    fn credit(&self) -> String {
+        match self.when {
+            When::Both => themed::credit(&[&self.pair.day, &self.pair.night]),
+            When::Day => themed::credit(&[&self.pair.day]),
+            When::Night => themed::credit(&[&self.pair.night]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum OfferNow {
+    Asked,
+    /// Being fetched and put up; or (`true`) taken down again.
+    Working(bool),
+    Up,
+    /// Why, and whether it was to be taken down.
+    Failed(String, bool),
 }
 
 /// Looks again while a calendar link is being checked.
@@ -130,6 +192,7 @@ struct Win {
     content: SpriteVisual,
     surface: CompositionDrawingSurface,
     text: TextCache,
+    tx: EventSender,
     view: View,
     hits: Vec<(RectF, Hit)>,
     /// A finger down: where, its last height, and whether it has dragged.
@@ -157,10 +220,28 @@ struct View {
     size: (f32, f32),
     /// The switch flipped last: its table, key, the side it went to, and when.
     flip: Option<(&'static str, &'static str, bool, Instant)>,
+    /// Asked after a click on a theme that has a picture.
+    offer: Option<Offer>,
 }
 
 /// Opens the Settings window, or brings it forward if it is already open.
-pub fn open(dev: &RenderDevice) {
+pub fn open(dev: &RenderDevice, tx: &EventSender) {
+    show(dev, tx);
+    if ON_APPS.take()
+        && let Some(w) = state(HWND(OPEN.get() as *mut _))
+        && let Some(i) = w.view.pages.iter().position(|p| p.rows.iter().any(|r| matches!(r.control, Control::AiAdd)))
+    {
+        w.go_to(i);
+        w.redraw();
+    }
+}
+
+/// The next `open` shows the page where apps are added.
+pub fn start_on_apps() {
+    ON_APPS.set(true);
+}
+
+fn show(dev: &RenderDevice, tx: &EventSender) {
     let open = OPEN.with(|o| o.get());
     if open != 0 {
         let h = HWND(open as *mut _);
@@ -172,7 +253,7 @@ pub fn open(dev: &RenderDevice) {
         }
         return;
     }
-    if let Err(e) = create(dev) {
+    if let Err(e) = create(dev, tx) {
         log::debug(&format!("settings window failed: {e}"));
     }
 }
@@ -193,7 +274,32 @@ pub fn reread() {
     }
 }
 
-fn create(dev: &RenderDevice) -> Result<()> {
+/// The desktop has another picture, or why not.
+pub fn picture_changed(done: &std::result::Result<(), String>) {
+    if let Some(w) = state(HWND(OPEN.get() as *mut _))
+        && let Some(o) = &mut w.view.offer
+        && let Some(next) = after_change(&o.now, done)
+    {
+        o.now = next;
+        if o.now == OfferNow::Asked {
+            // The user's own is back: that is all that was wanted.
+            w.view.offer = None;
+        }
+        w.redraw();
+    }
+}
+
+/// Where the question stands once the desktop answered; only while it waits.
+fn after_change(now: &OfferNow, done: &std::result::Result<(), String>) -> Option<OfferNow> {
+    let OfferNow::Working(back) = now else { return None };
+    Some(match done {
+        Ok(()) if *back => OfferNow::Asked,
+        Ok(()) => OfferNow::Up,
+        Err(e) => OfferNow::Failed(e.clone(), *back),
+    })
+}
+
+fn create(dev: &RenderDevice, tx: &EventSender) -> Result<()> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         let wc = WNDCLASSEXW {
@@ -214,7 +320,7 @@ fn create(dev: &RenderDevice) -> Result<()> {
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP,
             CLASS,
-            &HSTRING::from(tr("PixelPerch Settings")),
+            &HSTRING::from(tr("Shore Settings")),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -228,7 +334,7 @@ fn create(dev: &RenderDevice) -> Result<()> {
         let scale = GetDpiForWindow(hwnd) as f32 / 96.0;
         let _ = SetWindowPos(hwnd, None, 0, 0, (START_W * scale) as i32, (START_H * scale) as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
         glass(hwnd);
-        let win = Win::new(hwnd, dev.clone(), scale)?;
+        let win = Win::new(hwnd, dev.clone(), tx.clone(), scale)?;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(Box::new(win)) as isize);
         OPEN.with(|o| o.set(hwnd.0 as isize));
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -257,6 +363,30 @@ const CAPTION_TEXT: u32 = 0xFFFF_FFFF;
 
 /// The window's colour where Windows shows no Mica (transparency off).
 const SOLID: Rgba = Rgba(0x20, 0x20, 0x20, 0xFF);
+
+/// The brightest channel of the window's colour: white words stay readable.
+const GROUND_MOST: u8 = 0x40;
+
+/// The window's colour in a theme that has one, as dark as Settings needs it.
+/// None for greys: there Windows' Mica shows.
+fn ground(t: &Theme) -> Option<Rgba> {
+    let Rgba(r, g, b, _) = t.tint;
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    if most - least < 16 {
+        return None;
+    }
+    let k = (f32::from(GROUND_MOST) / f32::from(most)).min(1.0);
+    let c = |v: u8| (f32::from(v) * k).round() as u8;
+    Some(Rgba(c(r), c(g), c(b), 0xFF))
+}
+
+/// The title bar in the window's colour (`None`: as Windows has it).
+fn paint_caption(hwnd: HWND, c: Option<Rgba>) {
+    let color = c.map_or(CAPTION, |c| u32::from(c.0) | u32::from(c.1) << 8 | u32::from(c.2) << 16);
+    unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&color as *const u32).cast(), size_of::<u32>() as u32);
+    }
+}
 
 /// Dark title bar and Windows 11's Mica behind the whole window.
 pub fn glass(hwnd: HWND) {
@@ -304,7 +434,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
 }
 
 impl Win {
-    fn new(hwnd: HWND, dev: RenderDevice, scale: f32) -> Result<Win> {
+    fn new(hwnd: HWND, dev: RenderDevice, tx: EventSender, scale: f32) -> Result<Win> {
         let c = &dev.compositor;
         let interop: ICompositorDesktopInterop = c.cast()?;
         let target = unsafe { interop.CreateDesktopWindowTarget(hwnd, false)? };
@@ -321,7 +451,8 @@ impl Win {
             content,
             surface,
             text: TextCache::default(),
-            view: View { pages: pages(), page: 0, cfg: read_config(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr: Pointer::default(), size: (0.0, 0.0), flip: None },
+            tx,
+            view: View { pages: pages(), page: 0, cfg: read_config(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr: Pointer::default(), size: (0.0, 0.0), flip: None, offer: None },
             hits: Vec::new(),
             finger: None,
             tracking: false,
@@ -518,6 +649,7 @@ impl Win {
 
     fn redraw(&mut self) {
         let accent = self.view.cfg.active_theme().accent;
+        paint_caption(self.hwnd, ground(self.view.cfg.active_theme()));
         let theme = Theme { text: WHITE, subtext: faint(0x9E), accent: Rgba(accent.0, accent.1, accent.2, 0xFF), ..Theme::default() };
         let mut hits = Vec::new();
         let surface = self.surface.clone();
@@ -537,23 +669,26 @@ impl Win {
         self.hits.iter().rev().find(|(r, _)| x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h).map(|(_, h)| h.clone())
     }
 
+    /// Shows page number `i`.
+    fn go_to(&mut self, i: usize) {
+        self.view.page = i;
+        self.view.scroll = 0.0;
+        self.view.apps_said = None;
+        if self.view.pages[i].rows.iter().any(|r| matches!(r.control, Control::AiAdd)) {
+            // What was installed since is found too.
+            apps::look_again();
+            unsafe {
+                SetTimer(Some(self.hwnd), TIMER_APPS, CHECK_MS, None);
+            }
+        }
+    }
+
     fn on_down(&mut self, (x, y): (f32, f32)) {
         let Some(hit) = self.hit_at((x, y)) else {
             return;
         };
         match hit {
-            Hit::Nav(i) => {
-                self.view.page = i;
-                self.view.scroll = 0.0;
-                self.view.apps_said = None;
-                if self.view.pages[i].rows.iter().any(|r| matches!(r.control, Control::AiAdd)) {
-                    // What was installed since is found too.
-                    apps::look_again();
-                    unsafe {
-                        SetTimer(Some(self.hwnd), TIMER_APPS, CHECK_MS, None);
-                    }
-                }
-            }
+            Hit::Nav(i) => self.go_to(i),
             Hit::Toggle(t, k, on) => {
                 self.start_slide(t, k, on);
                 self.write(t, k, &on.to_string());
@@ -569,7 +704,17 @@ impl Win {
                 self.start_slide("panels", name, on);
                 self.write_all("", &[("panels", &toml_array(&list)), ("panels_version", &config::PANELS_VERSION.to_string())]);
             }
-            Hit::Theme(name) => self.write("", "theme", &toml_string(&name)),
+            Hit::Theme(name) => {
+                self.write("", "theme", &toml_string(&name));
+                // Only asked: the desktop is the user's.
+                self.view.offer = Offer::new(&name);
+            }
+            Hit::Skyline(name) => {
+                let keys = skyline_keys(name, &self.view.cfg.taskbar);
+                let keys: Vec<(&str, &str)> = keys.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                self.write_all("taskbar", &keys);
+            }
+            Hit::Offer(h) => self.on_offer(h),
             Hit::Language(code) => self.write("general", "language", &toml_string(code)),
             Hit::Unmute(app) => {
                 let list: Vec<String> = self.view.cfg.notifications.muted_apps.iter().filter(|a| **a != app).cloned().collect();
@@ -582,7 +727,6 @@ impl Win {
             Hit::OpenData => shell_open(&config::data_dir().to_string_lossy()),
             Hit::OpenConfig => shell_open(&config::config_path().to_string_lossy()),
             Hit::Project => shell_open(crate::update::PAGE),
-            Hit::Support => shell_open(crate::update::SPONSOR),
             Hit::CheckUpdate => crate::update::check_now(),
             Hit::InstallUpdate => crate::update::ask_install(),
             Hit::Slider(i, track) => {
@@ -599,6 +743,36 @@ impl Win {
         self.redraw();
     }
 
+    fn on_offer(&mut self, h: OfferHit) {
+        let Some(o) = &mut self.view.offer else { return };
+        match h {
+            OfferHit::Card => return,
+            OfferHit::No => {
+                self.view.offer = None;
+                return;
+            }
+            OfferHit::Back => {
+                o.now = OfferNow::Working(true);
+                self.write("wallpapers", "day_night", "false");
+                wallpaper::choose(self.tx.clone(), Pick::Yours, None, wallpaper::screen_size());
+                return;
+            }
+            OfferHit::Yes(when) => o.when = when,
+            OfferHit::Again => {}
+        }
+        o.now = OfferNow::Working(false);
+        let (when, pair) = (o.when, o.pair);
+        // The picture of the day would take its place tomorrow.
+        self.write_all("wallpapers", &[("daily", "false"), ("day_night", if when == When::Both { "true" } else { "false" })]);
+        let night = match when {
+            When::Both => wallpaper::daylight::now(&self.view.cfg.widgets.place).0,
+            When::Day => false,
+            When::Night => true,
+        };
+        let (first, other) = if night { (&pair.night, &pair.day) } else { (&pair.day, &pair.night) };
+        wallpaper::choose_theirs(self.tx.clone(), first.id, (when == When::Both).then_some(other.id), wallpaper::screen_size());
+    }
+
     fn on_apps(&mut self, h: AppsHit) {
         let cfg = &self.view.cfg;
         let add = |w: &mut Self, new: config::AiApp| match apps::apps_after_adding(&w.view.cfg, new) {
@@ -606,7 +780,7 @@ impl Win {
                 w.write("ai", "apps", &crate::ai::apps_toml(&list));
                 w.view.apps_said = None;
             }
-            None => w.view.apps_said = Some(k!("It is in the AI tab already.")),
+            None => w.view.apps_said = Some(k!("It is in the Apps tab already.")),
         };
         match h {
             AppsHit::Show(id, show) => {
@@ -618,13 +792,18 @@ impl Win {
                 let list: Vec<config::AiApp> = cfg.ai.apps.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, a)| a.clone()).collect();
                 self.write("ai", "apps", &crate::ai::apps_toml(&list));
             }
+            AppsHit::Work(i, on) => {
+                if let Some(list) = apps::apps_after_marking(cfg, i, on) {
+                    self.write("ai", "apps", &crate::ai::apps_toml(&list));
+                }
+            }
             AppsHit::Add(new) => add(self, new),
             AppsHit::Paste => {
                 // Only on a press: the clipboard is read once and not kept.
                 let text = crate::clipboard::watch::read_text(self.hwnd).unwrap_or_default();
                 match crate::ai::from_paste(&text) {
                     Some(new) => add(self, new),
-                    None => self.view.apps_said = Some(k!("The clipboard has no link or program path.")),
+                    None => self.view.apps_said = Some(k!("The clipboard has no link, and no path of a program, file or folder.")),
                 }
             }
             AppsHit::Player(id) => self.write("music", "player", &toml_string(&id)),
@@ -678,7 +857,7 @@ impl Win {
     /// The title bar, in the current language.
     fn retitle(&self) {
         unsafe {
-            let _ = SetWindowTextW(self.hwnd, &HSTRING::from(tr("PixelPerch Settings")));
+            let _ = SetWindowTextW(self.hwnd, &HSTRING::from(tr("Shore Settings")));
         }
     }
 
@@ -700,29 +879,20 @@ impl View {
     /// The whole window; `backdrop` when Windows paints no glass behind it.
     fn draw(&self, p: &mut Painter, backdrop: bool, hits: &mut Vec<(RectF, Hit)>) {
         let (w, h) = self.size;
-        if backdrop {
-            p.round_rect(RectF { x: 0.0, y: 0.0, w, h }, 0.0, SOLID);
+        if let Some(c) = ground(self.cfg.active_theme()).or(backdrop.then_some(SOLID)) {
+            p.round_rect(RectF { x: 0.0, y: 0.0, w, h }, 0.0, c);
         }
-        self.draw_sidebar(p, h, hits);
+        self.draw_sidebar(p, hits);
         self.draw_page(p, RectF { x: SIDEBAR_W, y: 0.0, w: w - SIDEBAR_W, h }, hits);
     }
 
-    fn draw_sidebar(&self, p: &mut Painter, h: f32, hits: &mut Vec<(RectF, Hit)>) {
+    fn draw_sidebar(&self, p: &mut Painter, hits: &mut Vec<(RectF, Hit)>) {
         draw_brand(p);
         for (i, page) in self.pages.iter().enumerate() {
             let r = RectF { x: NAV_X, y: NAV_TOP + i as f32 * NAV_STEP, w: SIDEBAR_W - 2.0 * NAV_X, h: NAV_H };
             self.draw_nav(p, r, page, i == self.page);
             hits.push((r, Hit::Nav(i)));
         }
-        if let Some(r) = support_spot(h, self.pages.len()) {
-            self.draw_support(p, r);
-            hits.push((r, Hit::Support));
-        }
-    }
-
-    /// The sidebar's Support link: a heart and its words, lit on hover.
-    fn draw_support(&self, p: &mut Painter, r: RectF) {
-        nav_item(p, r, self.ptr.look(r), false, SUPPORT_PINK, '\u{EB52}', tr("Support PixelPerch"));
     }
 
     /// One page in the sidebar: its icon in its colour and its name, on a
@@ -757,7 +927,8 @@ impl View {
         let (_, rows) = stack(&self.row_heights(), &cards(&page.rows));
         let total = Self::preview_room(page) + rows;
         let view_h = self.size.1 - TOP;
-        self.scroll = self.scroll.clamp(0.0, (total - view_h + BOTTOM_ROOM).max(0.0));
+        let under = if self.offer.is_some() { OFFER_H + OFFER_GAP } else { 0.0 };
+        self.scroll = self.scroll.clamp(0.0, (total - view_h + BOTTOM_ROOM + under).max(0.0));
     }
 
     fn draw_page(&self, p: &mut Painter, area: RectF, hits: &mut Vec<(RectF, Hit)>) {
@@ -797,6 +968,46 @@ impl View {
         }
         p.pop_clip();
         hits.retain(|(r, h)| matches!(h, Hit::Nav(_)) || shows(*r));
+        if let Some(o) = self.offer.as_ref().filter(|_| Self::preview_room(page) > 0.0) {
+            self.draw_offer(p, RectF { x, y: area.h - OFFER_GAP - OFFER_H, w, h: OFFER_H }, o, hits);
+        }
+    }
+
+    /// The question about the theme's picture, over the end of the page, so
+    /// it is seen wherever the page is scrolled to.
+    fn draw_offer(&self, p: &mut Painter, r: RectF, o: &Offer, hits: &mut Vec<(RectF, Hit)>) {
+        let deep = ground(self.cfg.active_theme()).unwrap_or(SOLID);
+        p.round_rect(r, R_CARD, Rgba(deep.0, deep.1, deep.2, 0xFF));
+        p.round_rect(r, R_CARD, faint(0x14));
+        p.round_rect_stroke(r, R_CARD, 1.0, faint(0x24));
+        hits.push((r, Hit::Offer(OfferHit::Card)));
+        let name = theme_name(&o.theme);
+        const CHOICES: &[(&str, OfferHit)] =
+            &[(k!("Day and night"), OfferHit::Yes(When::Both)), (k!("Day"), OfferHit::Yes(When::Day)), (k!("Night"), OfferHit::Yes(When::Night)), (k!("Not now"), OfferHit::No)];
+        let (words, sub, buttons): (String, String, &[(&'static str, OfferHit)]) = match &o.now {
+            OfferNow::Asked if wallpaper::changes_daily(&self.cfg) => {
+                (trf("Put the photos of {} on the desktop too?", &[&name]), tr("The picture of the day then stops changing.").to_string(), CHOICES)
+            }
+            OfferNow::Asked => (trf("Put the photos of {} on the desktop too?", &[&name]), o.credit(), CHOICES),
+            OfferNow::Working(_) => (tr("Changing the desktop's picture…").to_string(), o.credit(), &[]),
+            OfferNow::Up => {
+                let up = if o.when == When::Both { k!("{} is on the desktop, by day and by night") } else { k!("The picture of {} is on the desktop") };
+                (trf(up, &[&name]), o.credit(), &[(k!("Back to mine"), OfferHit::Back), (k!("Close"), OfferHit::No)])
+            }
+            OfferNow::Failed(why, back) => {
+                let again: &[(&'static str, OfferHit)] = if *back { &[(k!("Try again"), OfferHit::Back), (k!("Close"), OfferHit::No)] } else { &[(k!("Try again"), OfferHit::Again), (k!("Close"), OfferHit::No)] };
+                (why.clone(), o.credit(), again)
+            }
+        };
+        let line = |y: f32, h: f32| RectF { x: r.x + INSET, y: r.y + y, w: r.w - 2.0 * INSET, h };
+        p.text(&words, line(11.0, 22.0), &TextStyle { size: 14.0, color: WHITE, ..TextStyle::default() });
+        p.text(&sub, line(35.0, 18.0), &TextStyle { size: 12.0, color: faint(0x9E), ..TextStyle::default() });
+        let mut x = r.x + INSET;
+        for (label, hit) in buttons {
+            let b = widgets::button(p, &self.ptr, x, r.y + r.h - 12.0 - widgets::BUTTON_H, tr(label));
+            hits.push((b, Hit::Offer(*hit)));
+            x += b.w + 8.0;
+        }
     }
 
     /// The island as it will look: closed and open, in the current theme.
@@ -806,15 +1017,45 @@ impl View {
         let isl = &self.cfg.island;
         let fill = Rgba(theme.tint.0, theme.tint.1, theme.tint.2, theme.tint.3.max(0xC0));
         let cw = isl.collapsed_w.min(r.w / 2.0 - 40.0);
-        let closed = RectF { x: r.x + r.w * 0.25 - cw / 2.0, y: r.y + r.h / 2.0 - isl.collapsed_h / 2.0, w: cw, h: isl.collapsed_h };
-        p.round_rect(closed, isl.radius_collapsed.min(closed.h / 2.0), fill);
+        let closed = RectF { x: r.x + r.w * 0.25 - cw / 2.0, y: r.y + 12.0, w: cw, h: isl.collapsed_h };
+        p.glass(closed, isl.radius_collapsed.min(closed.h / 2.0), fill);
         p.circle(closed.x + closed.w - 18.0, closed.y + closed.h / 2.0, 3.5, theme.accent);
+        self.draw_small_dock(p, r, fill);
         let k = (r.h - 24.0) / isl.expanded_h;
         let open = RectF { w: isl.expanded_w * k, h: isl.expanded_h * k, x: r.x + r.w * 0.72 - isl.expanded_w * k / 2.0, y: r.y + 12.0 };
-        p.round_rect(open, isl.radius_expanded * k, fill);
+        p.glass(open, isl.radius_expanded * k, fill);
         let st = TextStyle { size: 11.0, align: Align::Center, ..TextStyle::default() };
         p.text(&format!("{} · {} · {}", tr("Music"), tr("Tasks"), tr("Clipboard")), RectF { y: open.y + 8.0, h: 16.0, ..open }, &TextStyle { color: theme.text, ..st });
         p.progress(RectF { x: open.x + 16.0, y: open.y + open.h - 22.0, w: open.w - 32.0, h: 4.0 }, 0.4, theme.accent);
+    }
+
+    /// The dock in the preview's corner, with its skyline or its straight edge.
+    fn draw_small_dock(&self, p: &mut Painter, r: RectF, fill: Rgba) {
+        const K: f32 = 0.6;
+        let (w, h) = (r.w / 2.0 - 60.0, 20.0);
+        let body = RectF { x: r.x + r.w * 0.25 - w / 2.0, y: r.y + r.h - 12.0 - h, w, h };
+        let t = &self.cfg.taskbar;
+        let stands = t.shape == config::BarShape::Island && t.width != config::BarWidth::Full;
+        let a = self.cfg.active_theme().accent;
+        let edge = Rgba(a.0, a.1, a.2, 0xA0);
+        match self.cfg.skyline().filter(|_| stands) {
+            Some(city) => {
+                // Drawn at its own size, then made smaller.
+                let whole = RectF { x: 0.0, y: 0.0, w: w / K, h: h / K };
+                let mut pts = skyline::outline(whole, 8.0, skyline::Quarter::of(city, 0));
+                for at in &mut pts {
+                    (at.x, at.y) = (body.x + at.x * K, body.y + at.y * K);
+                }
+                p.fill_polygon(&pts, fill);
+                // Its edge in the accent, or a dark one is lost on the card.
+                pts.extend(pts.first().copied());
+                p.stroke(&pts, 1.0, edge);
+            }
+            None => {
+                p.glass(body, 5.0, fill);
+                p.round_rect_stroke(body, 5.0, 1.0, edge);
+            }
+        }
     }
 
     /// How wide a row's control is, so its words stop short of it.
@@ -873,6 +1114,7 @@ impl View {
             }
             Control::Slider { .. } => self.draw_slider(p, right, cy, i, row, hits),
             Control::Themes => self.draw_themes(p, r, hits),
+            Control::Skylines => self.draw_skylines(p, r, hits),
             Control::Muted => {
                 let hint = tr("None. Use the bell-off button on a notification to mute its app.");
                 self.draw_chips(p, r, &self.cfg.notifications.muted_apps, hint, Hit::Unmute, hits);
@@ -889,11 +1131,12 @@ impl View {
                 calendars::draw(p, &self.ptr, r, self.provider, &mut cal);
                 hits.extend(cal.into_iter().map(|(r, h)| (r, Hit::Cal(h))));
             }
-            Control::AiAssistants | Control::AiAdd | Control::Player => {
+            Control::AiAssistants | Control::AiAdd | Control::AiWork | Control::Player => {
                 let mut got = Vec::new();
                 match row.control {
                     Control::AiAssistants => apps::draw_assistants(p, &self.ptr, r, &self.cfg, &mut got),
                     Control::AiAdd => apps::draw_add(p, &self.ptr, r, &self.cfg, self.apps_said.map(tr), &mut got),
+                    Control::AiWork => apps::draw_work(p, &self.ptr, r, &self.cfg, &mut got),
                     _ => apps::draw_player(p, &self.ptr, r, &self.cfg, &mut got),
                 }
                 hits.extend(got.into_iter().map(|(r, h)| (r, Hit::Apps(h))));
@@ -959,6 +1202,24 @@ impl View {
         }
     }
 
+    /// The dock's skylines as chips.
+    fn draw_skylines(&self, p: &mut Painter, r: RectF, hits: &mut Vec<(RectF, Hit)>) {
+        let in_row = languages_in_row(r.w);
+        let w = (r.w - 2.0 * INSET - (in_row - 1) as f32 * LANG_GAP) / in_row as f32;
+        let chosen = chosen_skyline(&self.cfg.taskbar);
+        for (i, name) in skylines().enumerate() {
+            let x = r.x + INSET + (i % in_row) as f32 * (w + LANG_GAP);
+            let chip = RectF { x, y: r.y + LANG_TOP + (i / in_row) as f32 * SKYLINE_STEP, w, h: SKYLINE_H };
+            let label = match name {
+                config::Roofline::THEME => tr("The theme's").to_string(),
+                CLASSIC => tr("Classic").to_string(),
+                city => theme_name(city),
+            };
+            widgets::chip(p, &self.ptr, chip, &label, None, name == chosen);
+            hits.push((chip, Hit::Skyline(name)));
+        }
+    }
+
     /// Every language as a chip; "Same as Windows" says which one that is.
     fn draw_languages(&self, p: &mut Painter, r: RectF, hits: &mut Vec<(RectF, Hit)>) {
         let in_row = languages_in_row(r.w);
@@ -1007,14 +1268,6 @@ impl View {
 }
 
 /// A tiny island as the logo, the app's name and "Settings".
-/// Where the Support link sits: at the sidebar's foot, when that is
-/// clear of the pages above it; otherwise only the About card has it.
-fn support_spot(h: f32, pages: usize) -> Option<RectF> {
-    let y = h - SUPPORT_FOOT - NAV_H;
-    let below_pages = NAV_TOP + pages as f32 * NAV_STEP;
-    (y >= below_pages).then_some(RectF { x: NAV_X, y, w: SIDEBAR_W - 2.0 * NAV_X, h: NAV_H })
-}
-
 /// A sidebar line, as Windows' navigation draws it: lit under the pointer;
 /// when chosen, on a lighter layer with a short accent bar at its start.
 fn nav_item(p: &mut Painter, r: RectF, look: Look, on: bool, colour: Rgba, glyph: char, name: &str) {
@@ -1036,13 +1289,18 @@ fn nav_item(p: &mut Painter, r: RectF, look: Look, on: bool, colour: Rgba, glyph
     p.text(name, RectF { x: r.x + 44.0, w: r.w - 50.0, ..r }, &st);
 }
 
-/// The app's name over "Settings", beside its little notch.
+/// The app's icon (as `res/shore.ico`) in lines, sharp at every scale.
+const ICON: &str = include_str!("../../res/shore.svg");
+const ICON_AT: RectF = RectF { x: 14.0, y: 23.0, w: 32.0, h: 32.0 };
+
+/// The app's name over "Settings", beside its icon.
 fn draw_brand(p: &mut Painter) {
-    let accent = p.theme.accent;
-    p.round_rect(RectF { x: 20.0, y: 32.0, w: 26.0, h: 10.0 }, 5.0, Rgba(0, 0, 0, 0xFF));
-    p.circle(41.0, 37.0, 2.0, accent);
+    match p.load_svg(ICON) {
+        Ok(icon) => p.svg(&icon, ICON_AT),
+        Err(e) => log::debug(&format!("the icon couldn't be drawn: {e}")),
+    }
     let title = TextStyle { size: 14.0, weight: 600, color: WHITE, ..TextStyle::default() };
-    p.text("PixelPerch", RectF { x: 56.0, y: 22.0, w: 160.0, h: 20.0 }, &title);
+    p.text("Shore", RectF { x: 56.0, y: 22.0, w: 160.0, h: 20.0 }, &title);
     let sub = TextStyle { size: 12.0, color: faint(0xA8), ..TextStyle::default() };
     p.text(tr("Settings"), RectF { x: 56.0, y: 41.0, w: 160.0, h: 16.0 }, &sub);
 }
@@ -1085,6 +1343,9 @@ const LANG_W: f32 = 130.0;
 const LANG_H: f32 = 42.0;
 const LANG_GAP: f32 = 10.0;
 const LANG_STEP: f32 = LANG_H + LANG_GAP;
+/// The skylines' chips, with the languages' width; one line of words each.
+const SKYLINE_H: f32 = 34.0;
+const SKYLINE_STEP: f32 = SKYLINE_H + 8.0;
 
 fn languages_in_row(w: f32) -> usize {
     ((w - 2.0 * INSET + LANG_GAP) / (LANG_W + LANG_GAP)).max(1.0) as usize
@@ -1105,12 +1366,14 @@ fn row_height(r: &Row, w: f32, cfg: &Config) -> f32 {
         Control::Themes => 66.0 + cfg.themes.len().div_ceil(themes_in_row(w)) as f32 * SWATCH_STEP,
         Control::AiAssistants => apps::assistants_height(cfg, w),
         Control::AiAdd => apps::add_height(cfg, w),
+        Control::AiWork => apps::work_height(cfg, w),
         Control::Player => apps::player_height(cfg, w),
         Control::Muted | Control::Skipped => 100.0,
-        Control::DataFolder => 150.0,
-        Control::Updates => 112.0,
+        Control::DataFolder => 134.0,
+        Control::Updates => 132.0,
         Control::Calendars => calendars::height(feeds::feeds().len()),
         Control::Language => language_height(w),
+        Control::Skylines => LANG_TOP + skylines().count().div_ceil(languages_in_row(w)) as f32 * SKYLINE_STEP + 10.0,
         _ if r.desc.is_empty() => ROW_H,
         _ => ROW_DESC_H,
     }
@@ -1140,9 +1403,6 @@ fn draw_data(p: &mut Painter, ptr: &Pointer, r: RectF, hits: &mut Vec<(RectF, Hi
     let dir = config::data_dir();
     p.text(&dir.to_string_lossy(), RectF { x: r.x + INSET, y: r.y + 58.0, w: r.w - 2.0 * INSET, h: 18.0 }, &mono);
     draw_buttons(p, ptr, r.x + INSET, r.y + 86.0, [(tr("Open data folder"), Hit::OpenData), (tr("Open config file"), Hit::OpenConfig)], hits);
-    let ident = if crate::notifications::listener::has_package_identity() { tr("Notifications: set up") } else { tr("Notifications: not set up yet: see the Notifications tab") };
-    let st = TextStyle { size: 11.5, color: faint(0x88), ..TextStyle::default() };
-    p.text(ident, RectF { x: r.x + INSET, y: r.y + 124.0, w: r.w - 2.0 * INSET, h: 18.0 }, &st);
 }
 
 fn draw_buttons<const N: usize>(p: &mut Painter, ptr: &Pointer, mut x: f32, y: f32, all: [(&str, Hit); N], hits: &mut Vec<(RectF, Hit)>) {
@@ -1169,13 +1429,13 @@ fn update_words(s: &Status) -> (Option<String>, &'static str, Hit) {
 fn draw_updates(p: &mut Painter, ptr: &Pointer, r: RectF, status: &Status, hits: &mut Vec<(RectF, Hit)>) {
     let (words, label, hit) = update_words(status);
     let st = TextStyle { size: 12.0, color: faint(0xD8), ..TextStyle::default() };
-    let version = trf("Version {}", &[&env!("CARGO_PKG_VERSION")]);
+    let version = trf("Version {}", &[&crate::update::version_name()]);
     let line = match words {
         Some(w) => format!("{version} · {w}"),
         None => version,
     };
-    p.text(&line, RectF { x: r.x + INSET, y: r.y + 40.0, w: r.w - 2.0 * INSET, h: 18.0 }, &st);
-    draw_buttons(p, ptr, r.x + INSET, r.y + 68.0, [(label, hit), (tr("Project page"), Hit::Project), (tr("Support PixelPerch"), Hit::Support)], hits);
+    p.text(&line, RectF { x: r.x + INSET, y: r.y + 58.0, w: r.w - 2.0 * INSET, h: 18.0 }, &st);
+    draw_buttons(p, ptr, r.x + INSET, r.y + 86.0, [(label, hit), (tr("Project page"), Hit::Project)], hits);
 }
 
 /// What a theme card says: the built-in ones in the current language,
@@ -1183,6 +1443,7 @@ fn draw_updates(p: &mut Painter, ptr: &Pointer, r: RectF, status: &Status, hits:
 fn theme_name(name: &str) -> String {
     let builtin = match name {
         config::WALLPAPER_THEME => k!("Wallpaper"),
+        config::SHORE_THEME => k!("Shore"),
         "glass" => k!("Glass"),
         "mono" => k!("Mono"),
         "black" => k!("Black"),
@@ -1193,6 +1454,17 @@ fn theme_name(name: &str) -> String {
         "sunset" => k!("Sunset"),
         "rose" => k!("Rose"),
         "violet" => k!("Violet"),
+        "new-york" => k!("New York"),
+        "london" => k!("London"),
+        "istanbul" => k!("Istanbul"),
+        "paris" => k!("Paris"),
+        "tokyo" => k!("Tokyo"),
+        "hong-kong" => k!("Hong Kong"),
+        "seoul" => k!("Seoul"),
+        "singapore" => k!("Singapore"),
+        "moscow" => k!("Moscow"),
+        "barcelona" => k!("Barcelona"),
+        "new-year" => k!("New Year"),
         _ => return capitalise(name),
     };
     tr(builtin).to_string()
@@ -1241,6 +1513,22 @@ fn under(hits: &[(RectF, Hit)], at: Option<(f32, f32)>) -> Option<RectF> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn windows_draws_the_apps_icon_over_the_pages() {
+        use crate::ui::painter::shot;
+        let (w, h) = (48u32, 60u32);
+        let px = shot::drawn(&shot::device(), (w, h), 1.0, (0, 0), Rgba(0, 0, 0, 0), draw_brand);
+        let at = |x: f32, y: f32| {
+            let i = ((ICON_AT.y + y * ICON_AT.h) as u32 * w + (ICON_AT.x + x * ICON_AT.w) as u32) as usize * 4;
+            (px[i + 2], px[i + 1], px[i])
+        };
+        let near = |a: (u8, u8, u8), b: (u8, u8, u8)| a.0.abs_diff(b.0) < 24 && a.1.abs_diff(b.1) < 24 && a.2.abs_diff(b.2) < 24;
+        // The sky, the islet, the sea and the beach, from top to bottom.
+        for (x, y, c) in [(0.5, 0.1, (0x8E, 0xD3, 0xDA)), (0.5, 0.32, (0x0C, 0x3D, 0x4D)), (0.5, 0.55, (0x1C, 0x8F, 0x9B)), (0.5, 0.9, (0xF4, 0xD5, 0x96))] {
+            assert!(near(at(x, y), c), "{x} {y}: {:?}", at(x, y));
+        }
+    }
+
     /// The window at its first size, less the title bar.
     const W: f32 = START_W;
     const H: f32 = START_H - 32.0;
@@ -1248,7 +1536,7 @@ mod tests {
     fn view(title: &str, ptr: Pointer) -> View {
         let pages = pages();
         let page = pages.iter().position(|p| p.title == title).expect("page");
-        let mut v = View { pages, page, cfg: Config::default(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr, size: (W, H), flip: None };
+        let mut v = View { pages, page, cfg: Config::default(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr, size: (W, H), flip: None, offer: None };
         v.clamp_scroll();
         v
     }
@@ -1260,12 +1548,61 @@ mod tests {
     }
 
     #[test]
-    fn support_sits_at_the_sidebar_foot_only_when_it_fits_under_the_pages() {
-        let n = pages().len();
-        let r = support_spot(H, n).expect("room at the first size");
-        assert!(r.y >= NAV_TOP + n as f32 * NAV_STEP, "under the last page");
-        assert!(r.y + r.h <= H, "inside the window");
-        assert_eq!(support_spot(NAV_TOP + n as f32 * NAV_STEP, n), None, "no room, no link");
+    fn settings_wear_the_themes_colour_and_stay_dark() {
+        let of = |name: &str| ground(&Config::default().themes[name]);
+        let sea = of("shore").expect("Shore has a colour");
+        assert!(sea.2 > sea.0 && sea.0.max(sea.1).max(sea.2) <= GROUND_MOST && sea.3 == 0xFF, "{sea:?}");
+        // Greys, and the light one, keep Windows' own material.
+        for grey in ["glass", "black", "graphite", "mono", "light"] {
+            assert_eq!(of(grey), None, "{grey}");
+        }
+    }
+
+    #[test]
+    fn a_themes_picture_waits_for_a_yes() {
+        let ok = Ok(());
+        let bad = Err("no".to_string());
+        // Another change of the desktop is none of its business.
+        assert_eq!(after_change(&OfferNow::Asked, &ok), None);
+        assert_eq!(after_change(&OfferNow::Up, &bad), None);
+        assert_eq!(after_change(&OfferNow::Working(false), &ok), Some(OfferNow::Up));
+        assert_eq!(after_change(&OfferNow::Working(true), &bad), Some(OfferNow::Failed("no".into(), true)));
+        let mut v = view("Appearance", Pointer::default());
+        let buttons = |v: &View| drawn("settings-any", v).into_iter().filter(|(_, h)| matches!(h, Hit::Offer(o) if *o != OfferHit::Card)).count();
+        assert_eq!(buttons(&v), 0);
+        v.offer = Offer::new("london");
+        assert_eq!(buttons(&v), 4);
+        v.offer.as_mut().expect("asked").now = OfferNow::Working(false);
+        assert_eq!(buttons(&v), 0);
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_skylines() {
+        crate::i18n::set_for_pictures();
+        for (name, theme, skyline, city) in [("own", "shore", true, None), ("classic", "tokyo", false, None), ("mixed", "sunset", true, Some(config::City::Istanbul))] {
+            let mut v = view("Appearance", Pointer::default());
+            v.cfg.theme = theme.into();
+            v.cfg.taskbar.skyline = skyline;
+            v.cfg.taskbar.roofline = city.map_or(config::Roofline::Theme, config::Roofline::Of);
+            drawn(&format!("tr-skylines-{name}"), &v);
+        }
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_offer() {
+        crate::i18n::set_for_pictures();
+        let failed = OfferNow::Failed(crate::i18n::trf("The picture service didn't answer ({})", &[&"0x80072ee7"]), false);
+        // Singapore's photographer has the longest name.
+        for (name, now) in [("istanbul", OfferNow::Asked), ("barcelona", OfferNow::Asked), ("moscow", OfferNow::Up), ("singapore", failed)] {
+            let mut v = view("Appearance", Pointer::default());
+            v.cfg.theme = name.into();
+            v.scroll = 150.0;
+            v.offer = Offer::new(name).map(|o| Offer { now, ..o });
+            v.clamp_scroll();
+            drawn(&format!("tr-offer-{name}"), &v);
+        }
     }
 
     #[test]
@@ -1319,14 +1656,31 @@ mod tests {
 
     #[test]
     #[ignore = "pictures to look at"]
+    fn turkish_picture_settings() {
+        crate::i18n::set_for_pictures();
+        let names = ["Excel", "Outlook", "Word", "PowerPoint", "Teams", "OneNote", "Hesap Makinesi", "Not Defteri", "Google Chrome", "Microsoft Edge", "Paint"];
+        apps::pretend(names.iter().enumerate().map(|(i, n)| (n.to_string(), format!("Example.App{i}"))).collect());
+        let mut v = view("Apps", Pointer::default());
+        v.cfg.ai.apps = vec![
+            config::AiApp { name: "Excel".into(), target: r"shell:AppsFolder\Example.App0".into(), work: true },
+            config::AiApp { name: "Portal".into(), target: "https://portal.example.com/".into(), work: false },
+        ];
+        drawn("tr-settings", &v);
+        v.scroll = f32::MAX;
+        v.clamp_scroll();
+        drawn("tr-settings-end", &v);
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
     fn picture_settings_ai() {
-        let mut v = view("AI", Pointer::default());
+        let mut v = view("Apps", Pointer::default());
         v.cfg.ai.hidden = vec!["poe".into(), "kimi".into()];
         v.cfg.ai.apps = vec![
-            config::AiApp { name: "Claude".into(), target: r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude".into() },
-            config::AiApp { name: "Phind".into(), target: "https://www.phind.com/".into() },
+            config::AiApp { name: "Claude".into(), target: r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude".into(), work: false },
+            config::AiApp { name: "Phind".into(), target: "https://www.phind.com/".into(), work: false },
         ];
-        v.apps_said = Some("The clipboard has no link or program path.");
+        v.apps_said = Some("The clipboard has no link, and no path of a program, file or folder.");
         drawn("settings-ai", &v);
         v.scroll = f32::MAX;
         v.clamp_scroll();

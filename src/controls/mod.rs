@@ -3,6 +3,7 @@
 pub mod access;
 pub mod audio;
 pub mod bluetooth;
+pub mod dim;
 pub mod display;
 pub mod network;
 pub mod nightlight;

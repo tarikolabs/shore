@@ -6,6 +6,7 @@ pub mod convert;
 pub mod documents;
 pub mod libre;
 pub mod media;
+pub mod ocr;
 pub mod office;
 pub mod pages;
 pub mod panel;
@@ -25,6 +26,8 @@ pub enum News {
     Shots(Vec<Thumb>),
     /// A screenshot was taken (or why it couldn't be).
     Shot(Result<Saved, String>),
+    /// What is written in a part of the screen (or why it couldn't be read).
+    Text(Result<ocr::Words, ocr::Trouble>),
     /// How far job number `job` is (0..=1).
     Progress { job: u64, part: f32 },
     Converted { job: u64, outcome: convert::Outcome },

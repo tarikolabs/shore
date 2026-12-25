@@ -7,12 +7,12 @@ use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use super::sources::{Picture, SECTIONS, Section};
-use crate::i18n::tr;
-use super::{News, Pick, choose, daily, look, screen_size};
+use crate::i18n::{tr, trf};
+use super::{News, Pick, Shown, choose, daily, look, mine, screen_size};
 use crate::calendar::dates::Day;
 use crate::config::{Rgba, Theme};
 use crate::events::AppEvent;
-use crate::layout::RectF;
+use crate::layout::{RectF, RectI};
 use crate::log;
 use crate::panels::{Ctx, Panel, PanelId};
 use crate::render::image::upload_pbgra;
@@ -40,6 +40,7 @@ const FRESH_MS: u64 = 2 * 60 * 60_000;
 const RETRY_MS: u64 = 20_000;
 
 const GLYPH_CHECK: char = '\u{E73E}';
+const GLYPH_SCREEN: char = '\u{E7F4}';
 const GLYPH_EMPTY: char = '\u{E91B}';
 const EMPTY: Rgba = Rgba(0x22, 0x22, 0x26, 0xFF);
 const SHADE: Rgba = Rgba(0x00, 0x00, 0x00, 0x8C);
@@ -52,6 +53,10 @@ pub enum WallAction {
     Choose(Pick),
     ToggleDaily,
     Retry,
+    /// The user's own pictures, in Explorer.
+    OpenFolder,
+    /// The next screen, or all of them: where a click puts a picture.
+    NextScreen,
 }
 
 /// What the tab knows of one section.
@@ -64,34 +69,57 @@ struct Shelf {
     scroll: f32,
 }
 
-/// One change at a time; of the clicks made meanwhile the last one counts.
+/// A picture, and the screen it goes on (or all of them).
+#[derive(Clone, Debug, PartialEq)]
+struct Change {
+    pick: Pick,
+    on: Option<String>,
+}
+
+/// One change at a time; of the clicks made meanwhile the last one for each
+/// screen counts.
 #[derive(Default)]
 struct Changes {
     /// Being put up now.
-    running: Option<Pick>,
-    next: Option<Pick>,
+    running: Option<Change>,
+    next: Vec<Change>,
 }
 
 impl Changes {
-    /// The picture to start with now, if none is being put up.
-    fn click(&mut self, pick: &Pick) -> Option<Pick> {
+    /// The change to start with now, if none is being made.
+    fn click(&mut self, c: &Change) -> Option<Change> {
         if self.running.is_none() {
-            self.running = Some(pick.clone());
+            self.running = Some(c.clone());
             return self.running.clone();
         }
-        self.next = (self.running.as_ref() != Some(pick)).then(|| pick.clone());
+        // One for all screens takes the place of every other.
+        self.next.retain(|n| c.on.is_some() && n.on != c.on);
+        if !self.next.is_empty() || self.running.as_ref() != Some(c) {
+            self.next.push(c.clone());
+        }
         None
     }
 
     /// The running one is done; the one to go on with.
-    fn done(&mut self) -> Option<Pick> {
-        self.running = self.next.take();
+    fn done(&mut self) -> Option<Change> {
+        self.running = (!self.next.is_empty()).then(|| self.next.remove(0));
         self.running.clone()
     }
 
-    /// The card to mark: the one that will be on the desktop in the end.
+    /// The card to mark: the one clicked last.
     fn marked(&self) -> Option<&Pick> {
-        self.next.as_ref().or(self.running.as_ref())
+        self.next.last().or(self.running.as_ref()).map(|c| &c.pick)
+    }
+}
+
+/// What to call the screens, given from left to right: by their place when
+/// that is plain, else by number.
+fn screen_names(at: &[RectI]) -> Vec<String> {
+    let in_a_row = at.windows(2).all(|two| two[0].right <= two[1].left);
+    match at.len() {
+        2 if in_a_row => vec![tr("Left").into(), tr("Right").into()],
+        3 if in_a_row => vec![tr("Left").into(), tr("Middle").into(), tr("Right").into()],
+        n => (1..=n).map(|i| trf("Screen {}", &[&i])).collect(),
     }
 }
 
@@ -103,7 +131,10 @@ pub struct WallPanel {
     /// Chosen by a click, so opening the tab keeps to it.
     section_picked: bool,
     thumbs: HashMap<Pick, ID2D1Bitmap1>,
-    current: Option<Pick>,
+    /// The screens and what they show, from left to right.
+    screens: Vec<Shown>,
+    /// The screen a click is for; all of them when there is none.
+    on: Option<String>,
     changes: Changes,
     trouble: Option<String>,
     /// The picture of the day: when it was last seen to, and for what.
@@ -170,6 +201,64 @@ impl WallPanel {
         Self::default()
     }
 
+    /// The screens a click is for, with what they show.
+    fn meant(&self) -> impl Iterator<Item = &Shown> {
+        self.screens.iter().filter(|s| self.on.as_ref().is_none_or(|on| *on == s.screen))
+    }
+
+    /// Whether every screen a click is for shows `pick` already.
+    fn all_show(&self, pick: &Pick) -> bool {
+        self.meant().next().is_some() && self.meant().all(|s| s.pick == *pick)
+    }
+
+    /// The pictures are cut to the screen they go on.
+    fn size_on(&self, on: Option<&str>) -> (u32, u32) {
+        let at = on.and_then(|on| self.screens.iter().find(|s| s.screen == on)).map(|s| s.at);
+        at.filter(|r| r.width() > 0 && r.height() > 0).map_or(self.size, |r| (r.width() as u32, r.height() as u32))
+    }
+
+    fn start(&self, c: Change, ctx: &Ctx) {
+        let size = self.size_on(c.on.as_deref());
+        choose(ctx.tx.clone(), c.pick, c.on, size);
+    }
+
+    /// All screens, then each, then all again.
+    fn next_screen(&mut self) {
+        let next = match &self.on {
+            None => 0,
+            Some(on) => self.screens.iter().position(|s| s.screen == *on).map_or(0, |i| i + 1),
+        };
+        self.on = self.screens.get(next).map(|s| s.screen.clone());
+    }
+
+    /// While all screens are meant and they differ: the ones showing `pick`.
+    fn tag(&self, pick: &Pick) -> Option<String> {
+        if self.on.is_some() || self.all_show(pick) {
+            return None;
+        }
+        let names = screen_names(&self.screens.iter().map(|s| s.at).collect::<Vec<_>>());
+        let here: Vec<String> = names.into_iter().zip(&self.screens).filter(|(_, s)| s.pick == *pick).map(|(n, _)| n).collect();
+        (!here.is_empty()).then(|| here.join(" · "))
+    }
+
+    /// Over the cards' lower right corner: which screen a click is for.
+    fn draw_screens(&self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {
+        if self.screens.len() < 2 {
+            return;
+        }
+        let names = screen_names(&self.screens.iter().map(|s| s.at).collect::<Vec<_>>());
+        let at = self.on.as_ref().and_then(|on| self.screens.iter().position(|s| s.screen == *on));
+        let words = at.and_then(|i| names.get(i).map(String::as_str)).unwrap_or(tr("All screens"));
+        let st = TextStyle { size: 12.0, weight: 600, color: WHITE, ..TextStyle::default() };
+        let tw = p.text_width(words, &st).ceil() + 1.0;
+        let w = tw + 46.0;
+        let pill = RectF { x: r.x + r.w - w - 6.0, y: r.y + r.h - 34.0, w, h: 26.0 };
+        p.round_rect(pill, 13.0, TROUBLE);
+        p.icon(GLYPH_SCREEN, RectF { x: pill.x + 12.0, w: 16.0, ..pill }, 12.0, WHITE);
+        p.text(words, RectF { x: pill.x + 33.0, w: tw, ..pill }, &st);
+        hits.push(HitRegion { rect: pill, action: Action::Wall(WallAction::NextScreen), drag: false });
+    }
+
     fn shelf(&mut self) -> &mut Shelf {
         self.shelves.entry(self.section).or_default()
     }
@@ -226,8 +315,24 @@ impl WallPanel {
         p.text(words, pill, &st);
     }
 
+    /// Over the cards' lower right corner: where the user's pictures go.
+    fn draw_folder(&self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {
+        let words = tr("Open folder");
+        let st = TextStyle { size: 12.0, weight: 600, color: WHITE, align: Align::Center, ..TextStyle::default() };
+        let w = p.text_width(words, &st).ceil() + 28.0;
+        // Beside the one for the screens, when there is that.
+        let x = match hits.iter().rev().find(|h| h.action == Action::Wall(WallAction::NextScreen)) {
+            Some(h) => h.rect.x,
+            None => r.x + r.w,
+        };
+        let pill = RectF { x: x - w - 6.0, y: r.y + r.h - 34.0, w, h: 26.0 };
+        p.round_rect(pill, 13.0, TROUBLE);
+        p.text(words, pill, &st);
+        hits.push(HitRegion { rect: pill, action: Action::Wall(WallAction::OpenFolder), drag: false });
+    }
+
     fn draw_card(&self, p: &mut Painter, r: RectF, pick: &Pick, todays: bool, theme: &Theme) {
-        let on = self.current.as_ref() == Some(pick);
+        let on = self.meant().any(|s| s.pick == *pick);
         let inner = if on {
             p.round_rect(r, RADIUS, theme.accent);
             r.inset(RING)
@@ -262,6 +367,12 @@ impl WallPanel {
             let c = RectF { x: r.x + r.w - 25.0, y: r.y + 7.0, w: 18.0, h: 18.0 };
             p.round_rect(c, 9.0, SHADE);
             p.icon(GLYPH_CHECK, c, 9.5, WHITE);
+            if let Some(screens) = self.tag(pick) {
+                let w = p.text_width(&screens, &small).ceil() + 14.0;
+                let tag = RectF { x: c.x - w - 4.0, w, ..c };
+                p.round_rect(tag, 9.0, SHADE);
+                p.text(&screens, tag, &small);
+            }
         }
         if self.changes.marked() == Some(pick) {
             p.round_rect(r, RADIUS, SHADE);
@@ -288,9 +399,12 @@ impl WallPanel {
 
     fn look(&mut self, ctx: &Ctx) {
         let today = Day::today().number();
+        let own = self.section == Section::Mine;
         let shelf = self.shelf();
-        let refresh = !shelf.looking && stale(shelf.looked, now_ms(), today);
+        // One's own folder is read each time: pictures may have been put there since.
+        let refresh = !shelf.looking && (own || stale(shelf.looked, now_ms(), today));
         shelf.looking |= refresh;
+        mine::set_folder(&ctx.cfg.wallpapers.folder);
         look(ctx.tx.clone(), self.section, refresh);
     }
 
@@ -305,6 +419,7 @@ impl WallPanel {
             return;
         }
         self.daily_running = true;
+        mine::set_folder(&ctx.cfg.wallpapers.folder);
         self.daily_at = Some((now_ms(), today, section));
         daily(ctx.tx.clone(), section, screen_size());
     }
@@ -326,10 +441,23 @@ impl WallPanel {
         }
     }
 
+    fn stop_daily(&mut self) {
+        match save_key("wallpapers", "daily", "false") {
+            Ok(c) => self.daily = c.wallpapers.section(),
+            Err(e) => self.trouble = Some(e),
+        }
+    }
+
     fn news(&mut self, n: &News, ctx: &Ctx) {
         match n {
             News::Pictures(s, p) => self.shelves.entry(*s).or_default().pictures = p.clone(),
-            News::Current(c) => self.current = Some(c.clone()),
+            News::Current(s) => {
+                self.screens = s.clone();
+                // Unplugged meanwhile: all of them again.
+                if self.meant().next().is_none() {
+                    self.on = None;
+                }
+            }
             News::Thumb(..) if !self.open => {}
             News::Thumb(pick, b) => match upload_pbgra(ctx.dev, b.w, b.h, &b.px) {
                 Ok(bmp) => {
@@ -348,7 +476,7 @@ impl WallPanel {
             News::Changed(r) => {
                 self.trouble = r.clone().err();
                 if let Some(next) = self.changes.done() {
-                    choose(ctx.tx.clone(), next, self.size);
+                    self.start(next, ctx);
                 }
             }
             News::Daily(r) => {
@@ -393,6 +521,10 @@ impl Panel for WallPanel {
         let shelf = self.shelf();
         if shelf.pictures.is_empty() {
             self.draw_empty(p, strip, &theme, hits);
+            self.draw_screens(p, strip, hits);
+            if self.section == Section::Mine {
+                self.draw_folder(p, strip, hits);
+            }
             if let Some(t) = &self.trouble {
                 self.draw_trouble(p, strip, t);
             }
@@ -411,6 +543,10 @@ impl Panel for WallPanel {
             }
         }
         p.pop_clip();
+        self.draw_screens(p, strip, hits);
+        if self.section == Section::Mine {
+            self.draw_folder(p, strip, hits);
+        }
         if let Some(t) = &self.trouble {
             self.draw_trouble(p, strip, t);
         }
@@ -430,15 +566,31 @@ impl Panel for WallPanel {
                 self.look(ctx);
             }
             WallAction::Choose(pick) => {
-                if self.changes.running.is_none() && self.current.as_ref() == Some(pick) {
+                if self.changes.running.is_none() && self.all_show(pick) {
                     return false;
                 }
                 self.trouble = None;
-                if let Some(now) = self.changes.click(pick) {
-                    choose(ctx.tx.clone(), now, self.size);
+                if ctx.cfg.wallpapers.day_night {
+                    // Chosen by hand: the theme's no longer comes and goes.
+                    if let Err(e) = save_key("wallpapers", "day_night", "false") {
+                        self.trouble = Some(e);
+                    }
+                }
+                if self.on.is_some() && self.daily.is_some() {
+                    // Tomorrow's would go on every screen again.
+                    self.stop_daily();
+                }
+                if let Some(now) = self.changes.click(&Change { pick: pick.clone(), on: self.on.clone() }) {
+                    self.start(now, ctx);
                 }
             }
+            WallAction::NextScreen => self.next_screen(),
             WallAction::ToggleDaily => self.toggle_daily(ctx),
+            WallAction::OpenFolder => {
+                mine::set_folder(&ctx.cfg.wallpapers.folder);
+                crate::controls::system::open(&mine::folder().to_string_lossy());
+                ctx.tx.send(AppEvent::CloseIsland);
+            }
             WallAction::Retry => {
                 self.shelf().looked = None;
                 self.trouble = None;
@@ -505,17 +657,81 @@ mod tests {
 
     #[test]
     fn of_quick_clicks_the_last_one_wins() {
-        let (a, b, c) = (Pick::Picture("a".into()), Pick::Picture("b".into()), Pick::Yours);
+        let everywhere = |pick| Change { pick, on: None };
+        let (a, b, c) = (everywhere(Pick::Picture("a".into())), everywhere(Pick::Picture("b".into())), everywhere(Pick::Yours));
         let mut ch = Changes::default();
         assert_eq!(ch.click(&a), Some(a.clone()));
         assert_eq!((ch.click(&b), ch.click(&c)), (None, None));
-        assert_eq!(ch.marked(), Some(&c));
+        assert_eq!(ch.marked(), Some(&c.pick));
         assert_eq!((ch.done(), ch.done()), (Some(c), None));
         // Back to the one being put up: nothing more to do after it.
         ch.click(&a);
         ch.click(&b);
         ch.click(&a);
-        assert_eq!((ch.marked().cloned(), ch.done()), (Some(a), None));
+        assert_eq!((ch.marked().cloned(), ch.done()), (Some(a.pick), None));
+    }
+
+    #[test]
+    fn each_screen_gets_its_last_click_and_one_for_all_replaces_them() {
+        let on = |p: &str, screen: Option<&str>| Change { pick: Pick::Picture(p.into()), on: screen.map(str::to_string) };
+        let mut ch = Changes::default();
+        ch.click(&on("a", Some("1")));
+        ch.click(&on("b", Some("2")));
+        ch.click(&on("c", Some("3")));
+        ch.click(&on("d", Some("2")));
+        assert_eq!((ch.done(), ch.done(), ch.done()), (Some(on("c", Some("3"))), Some(on("d", Some("2"))), None));
+        ch.click(&on("a", Some("1")));
+        ch.click(&on("b", Some("2")));
+        ch.click(&on("c", None));
+        assert_eq!((ch.done(), ch.done()), (Some(on("c", None)), None));
+    }
+
+    /// Screens side by side, each with its picture.
+    fn showing(pictures: &[&str]) -> Vec<Shown> {
+        let one = |(i, p): (usize, &&str)| Shown {
+            screen: format!("S{i}"),
+            at: RectI { left: i as i32 * 1920, top: 0, right: (i as i32 + 1) * 1920, bottom: 1200 },
+            pick: Pick::Picture((*p).into()),
+        };
+        pictures.iter().enumerate().map(one).collect()
+    }
+
+    #[test]
+    fn the_button_goes_through_all_screens_and_back_to_all() {
+        let mut w = WallPanel::new();
+        w.next_screen();
+        assert_eq!(w.on, None, "no screens known yet");
+        w.screens = showing(&["a", "b"]);
+        w.size = (3840, 2160);
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            w.next_screen();
+            seen.push(w.on.clone());
+        }
+        assert_eq!(seen, [Some("S0".to_string()), Some("S1".to_string()), None]);
+        assert_eq!((w.size_on(Some("S1")), w.size_on(None)), ((1920, 1200), (3840, 2160)));
+    }
+
+    #[test]
+    fn a_card_says_which_screens_show_it_only_while_they_differ() {
+        let pick = |p: &str| Pick::Picture(p.into());
+        let mut w = WallPanel::new();
+        w.screens = showing(&["a", "b", "a"]);
+        assert_eq!((w.tag(&pick("a")).as_deref(), w.tag(&pick("b")).as_deref(), w.tag(&pick("c"))), (Some("Left · Right"), Some("Middle"), None));
+        assert!(!w.all_show(&pick("a")));
+        w.on = Some("S1".into());
+        assert!(w.all_show(&pick("b")) && w.tag(&pick("b")).is_none());
+        w.on = None;
+        w.screens = showing(&["a", "a"]);
+        assert!(w.all_show(&pick("a")) && w.tag(&pick("a")).is_none());
+    }
+
+    #[test]
+    fn screens_one_above_the_other_are_numbered() {
+        let r = |left, top| RectI { left, top, right: left + 100, bottom: top + 100 };
+        assert_eq!(screen_names(&[r(0, 0), r(0, 100)]), ["Screen 1", "Screen 2"]);
+        assert_eq!(screen_names(&[r(0, 0), r(100, 50), r(200, 0)]), ["Left", "Middle", "Right"]);
+        assert_eq!(screen_names(&[r(0, 0), r(100, 0), r(200, 0), r(300, 0)]).len(), 4);
     }
 
     #[test]
@@ -547,12 +763,54 @@ mod tests {
         let mut w = WallPanel::new();
         w.shelf().pictures = pics(9);
         w.daily = Some(w.section);
-        w.current = Some(Pick::Picture("p0".into()));
+        w.screens = showing(&["p0"]);
         shot::tab(PanelId::Wallpapers, |p, area, hits| {
             for (i, pick) in cards(&pics(9)).into_iter().enumerate() {
                 let look = shot::landscape(p, 320, 180, i);
                 w.thumbs.insert(pick, look);
             }
+            w.draw(p, area, hits);
+        });
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_wallpapers() {
+        use crate::ui::painter::shot;
+        crate::i18n::set_for_pictures();
+        let mut w = WallPanel::new();
+        // Only photos whose licence lets the README show them: the built-in
+        // ones and the themes' (their makers are named there).
+        let free = ["in-new-york-bay", "in-new-york-dusk", "wm-london", "wm-istanbul", "wm-paris", "wm-barcelona", "wm-seoul", "wm-tokyo-day", "wm-singapore"];
+        let mine: Vec<Picture> = free.map(|id| Picture { id: id.to_string(), title: String::new() }).into();
+        let ids: Vec<String> = mine.iter().map(|p| p.id.clone()).collect();
+        let (done, cards_made) = std::sync::mpsc::channel();
+        crate::net::spawn("cards", move || {
+            let net = crate::net::Net::new().unwrap();
+            for id in ids {
+                let file = std::env::temp_dir().join(format!("shore-shot-{id}.jpg"));
+                // Commons refuses one that asks too often: later it answers.
+                let came = (0..4).any(|again| {
+                    std::thread::sleep(std::time::Duration::from_secs(4 * again));
+                    super::super::write_card(&net, &id, &file).is_ok()
+                });
+                let made = came.then(|| std::fs::read(&file).ok()).flatten().and_then(|b| crate::render::image::decode_pixels(&b, 320).ok());
+                let _ = std::fs::remove_file(&file);
+                done.send((id, made)).unwrap();
+            }
+        });
+        let made: Vec<_> = cards_made.iter().collect();
+        w.shelf().pictures = mine;
+        w.screens = showing(&["in-new-york-bay"]);
+        shot::tab_as("tr-wallpapers", PanelId::Wallpapers, |p, area, hits| {
+            for (id, card) in &made {
+                if let Some((cw, ch, px)) = card {
+                    let look = shot::photo(p, *cw, *ch, px);
+                    w.thumbs.insert(Pick::Picture(id.clone()), look);
+                }
+            }
+            let own = shot::landscape(p, 320, 180, 0);
+            w.thumbs.insert(Pick::Yours, own);
             w.draw(p, area, hits);
         });
     }

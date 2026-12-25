@@ -24,6 +24,11 @@ pub fn clock_text() -> (String, String) {
     (time_text(TIME_NOSECONDS), date_text())
 }
 
+/// The bar's clock, with the day in words for its box: ("8:45 PM", "Mon 7 Dec").
+pub fn clock_text_boxed() -> (String, String) {
+    (time_text(TIME_NOSECONDS), day_text())
+}
+
 /// The narrow bar's clock, as Windows shows it there: ("8:45", "12/6").
 pub fn clock_text_short() -> (String, String) {
     let year = unsafe { GetLocalTime() }.wYear;

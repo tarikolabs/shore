@@ -35,6 +35,8 @@ pub enum ControlAction {
     OutputDevice(String),
     MicMute(bool),
     Brightness(f32),
+    /// One level for every screen, which the slider then changes together.
+    BrightnessEverywhere(f32),
     /// The brightness slider goes on to the next screen (#36).
     SwitchScreen,
     Wifi(bool),
@@ -128,7 +130,7 @@ pub fn coalesce(actions: Vec<ControlAction>) -> Vec<ControlAction> {
             out.retain(|b| !matches!(b, A::AppVolume(k, _) if k == key));
         } else if let A::AppMute(key, _) = &a {
             out.retain(|b| !matches!(b, A::AppMute(k, _) if k == key));
-        } else if matches!(a, A::Volume(_) | A::Brightness(_)) {
+        } else if matches!(a, A::Volume(_) | A::Brightness(_) | A::BrightnessEverywhere(_)) {
             out.retain(|b| !same(b));
         } else if switch && out.last().is_some_and(same) {
             // Only neighbours: Wi-Fi before airplane mode isn't Wi-Fi after it.
@@ -454,14 +456,10 @@ fn apply(d: &mut Devices, a: &ControlAction) -> Result<(), String> {
             d.brightness = d.display.brightness();
             Ok(())
         }
-        ControlAction::Brightness(v) => {
-            // Handles go stale over sleep: look again once before giving up.
-            if d.display.set_brightness(*v) || (d.display.look_again().is_some() && d.display.set_brightness(*v)) {
-                d.brightness = Some(*v);
-                Ok(())
-            } else {
-                Err(k!("Brightness can't be changed on this screen").into())
-            }
+        ControlAction::Brightness(v) => set_level(d, *v),
+        ControlAction::BrightnessEverywhere(v) => {
+            d.display.choose_all();
+            set_level(d, *v)
         }
         ControlAction::Wifi(on) => set_radio(&d.radios, Kind::Wifi, *on),
         ControlAction::Bluetooth(on) => set_radio(&d.radios, Kind::Bluetooth, *on),
@@ -532,6 +530,16 @@ fn apply(d: &mut Devices, a: &ControlAction) -> Result<(), String> {
             d.refresh_list(false);
             r
         }
+    }
+}
+
+fn set_level(d: &mut Devices, v: f32) -> Result<(), String> {
+    // Handles go stale over sleep: look again once before giving up.
+    if d.display.set_brightness(v) || (d.display.look_again().is_some() && d.display.set_brightness(v)) {
+        d.brightness = Some(v);
+        Ok(())
+    } else {
+        Err(k!("Brightness can't be changed on this screen").into())
     }
 }
 

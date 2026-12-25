@@ -57,9 +57,9 @@ pub enum FollowMode {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Shape {
+    #[default]
     Floating,
     /// Flush with the top edge, with curved shoulders (like a laptop notch).
-    #[default]
     Hanging,
 }
 
@@ -185,14 +185,14 @@ impl IslandCfg {
 impl Default for IslandCfg {
     fn default() -> Self {
         Self {
-            shape: Shape::Hanging,
-            collapsed_w: 200.0,
-            collapsed_h: 34.0,
-            expanded_w: 560.0,
-            expanded_h: 260.0,
-            radius_collapsed: 17.0,
-            radius_expanded: 28.0,
-            top_offset: 8.0,
+            shape: Shape::Floating,
+            collapsed_w: 230.0,
+            collapsed_h: 42.0,
+            expanded_w: 760.0,
+            expanded_h: 300.0,
+            radius_collapsed: 10.0,
+            radius_expanded: 16.0,
+            top_offset: 12.0,
             collapse_delay_ms: 350,
             hover_delay_ms: 250,
             hide_in_fullscreen: true,
@@ -218,6 +218,8 @@ pub struct Theme {
     pub text: Rgba,
     pub subtext: Rgba,
     pub accent: Rgba,
+    /// Whose skyline it brings to the dock; none leaves the edge straight.
+    pub city: Option<City>,
     /// The user chose how solid it is: used as it is, even without a blur.
     #[serde(skip)]
     pub chosen: bool,
@@ -238,8 +240,95 @@ impl Default for Theme {
             text: WHITE,
             subtext: WHITE_DIM,
             accent: ACCENT,
+            city: None,
             chosen: false,
         }
+    }
+}
+
+/// Whose skyline the dock carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum City {
+    NewYork,
+    London,
+    Istanbul,
+    Paris,
+    Tokyo,
+    HongKong,
+    Seoul,
+    Singapore,
+    Moscow,
+    Barcelona,
+    /// No city: trees, snow and fireworks.
+    NewYear,
+}
+
+impl City {
+    pub const ALL: [City; 11] = [City::NewYork, City::London, City::Istanbul, City::Paris, City::Tokyo, City::HongKong, City::Seoul, City::Singapore, City::Moscow, City::Barcelona, City::NewYear];
+
+    /// As the config writes it; its theme has the same name.
+    pub fn name(self) -> &'static str {
+        match self {
+            City::NewYork => "new-york",
+            City::London => "london",
+            City::Istanbul => "istanbul",
+            City::Paris => "paris",
+            City::Tokyo => "tokyo",
+            City::HongKong => "hong-kong",
+            City::Seoul => "seoul",
+            City::Singapore => "singapore",
+            City::Moscow => "moscow",
+            City::Barcelona => "barcelona",
+            City::NewYear => "new-year",
+        }
+    }
+}
+
+/// Whose skyline the dock shows, whatever its colours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Roofline {
+    /// The one the theme brings, if any.
+    #[default]
+    Theme,
+    Of(City),
+}
+
+impl Roofline {
+    pub const THEME: &str = "theme";
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Roofline::Theme => Self::THEME,
+            Roofline::Of(city) => city.name(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Roofline {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        if name == Self::THEME {
+            return Ok(Roofline::Theme);
+        }
+        let city = City::ALL.into_iter().find(|c| c.name() == name);
+        city.map(Roofline::Of).ok_or_else(|| serde::de::Error::custom(format!("no skyline is called \"{name}\"")))
+    }
+}
+
+/// Shore's own look: deep sea, foam and sand.
+pub const SHORE_THEME: &str = "shore";
+
+pub fn shore_theme() -> Theme {
+    Theme {
+        backdrop: Backdrop::Glass,
+        // Almost solid: a hint of what is behind it.
+        tint: Rgba(0x0C, 0x3D, 0x4D, 0xF0),
+        text: Rgba(0xF8, 0xF2, 0xE4, 0xFF),
+        subtext: Rgba(0xB9, 0xD2, 0xD3, 0xFF),
+        accent: Rgba(0xF4, 0xD5, 0x96, 0xFF),
+        city: Some(City::NewYork),
+        chosen: false,
     }
 }
 
@@ -261,10 +350,14 @@ impl Theme {
     }
 }
 
-/// Every tab, in the usual order.
-pub const PANELS: [&str; 15] = [
-    "music", "search", "ai", "calendar", "todo", "notes", "widgets", "wallpapers", "tools", "shelf", "taskmgr", "screentime", "clipboard", "notifications", "controls",
+/// Every tab, in the usual order. This copy has no Notifications tab: the
+/// owner took it out, and a config that still names it loses it on load.
+pub const PANELS: [&str; 14] = [
+    "music", "search", "ai", "calendar", "todo", "notes", "widgets", "wallpapers", "tools", "shelf", "taskmgr", "screentime", "clipboard", "controls",
 ];
+
+/// Tabs taken out of this copy.
+const GONE_PANELS: [&str; 1] = ["notifications"];
 
 /// Which tabs there were when `panels` was written.
 pub const PANELS_VERSION: u32 = 2;
@@ -301,10 +394,13 @@ fn wallpaper_theme() -> Theme {
 }
 
 /// In the order Settings shows them.
-fn builtin_themes() -> [(&'static str, Theme); 11] {
+fn builtin_themes() -> [(&'static str, Theme); 23] {
     let solid = |tint| Theme { backdrop: Backdrop::Solid, tint, ..Theme::default() };
+    // As solid as Shore's own, so the skyline stands out.
+    let town = |city, (r, g, b), (ar, ag, ab)| Theme { tint: Rgba(r, g, b, 0xF0), accent: Rgba(ar, ag, ab, 0xFF), city: Some(city), ..Theme::default() };
     let glass = |(r, g, b), accent| Theme { tint: Rgba(r, g, b, 0xB8), accent, ..Theme::default() };
     [
+        (SHORE_THEME, shore_theme()),
         (WALLPAPER_THEME, wallpaper_theme()),
         ("glass", Theme::default()),
         // Glass in greys only: no colour at all.
@@ -319,6 +415,7 @@ fn builtin_themes() -> [(&'static str, Theme); 11] {
                 text: INK,
                 subtext: INK_DIM,
                 accent: ACCENT,
+                city: None,
                 chosen: false,
             },
         ),
@@ -327,7 +424,34 @@ fn builtin_themes() -> [(&'static str, Theme); 11] {
         ("sunset", glass((0x35, 0x18, 0x14), Rgba(0xFF, 0xA5, 0x6E, 0xFF))),
         ("rose", glass((0x34, 0x13, 0x28), Rgba(0xFF, 0x98, 0xC8, 0xFF))),
         ("violet", glass((0x22, 0x18, 0x3A), Rgba(0xBE, 0xA6, 0xFF, 0xFF))),
+        // Brownstone and taxis.
+        ("new-york", town(City::NewYork, (0x35, 0x2B, 0x22), (0xFF, 0xC9, 0x3C))),
+        // Fog and red buses.
+        ("london", town(City::London, (0x26, 0x2F, 0x3B), (0xFF, 0x6B, 0x66))),
+        // Cobalt and turquoise tiles.
+        ("istanbul", town(City::Istanbul, (0x12, 0x30, 0x66), (0x5F, 0xE0, 0xD4))),
+        // Dusk over the roofs, and powder.
+        ("paris", town(City::Paris, (0x41, 0x34, 0x4A), (0xF9, 0xC4, 0xB4))),
+        // Night and cherry blossom neon.
+        ("tokyo", town(City::Tokyo, (0x21, 0x15, 0x3C), (0xFF, 0x8D, 0xC0))),
+        // Jade and lanterns.
+        ("hong-kong", town(City::HongKong, (0x06, 0x38, 0x2F), (0xFF, 0x8F, 0x6B))),
+        // Palace red and its green beams.
+        ("seoul", town(City::Seoul, (0x4A, 0x20, 0x1C), (0x93, 0xE3, 0xC6))),
+        // Orchids and gardens.
+        ("singapore", town(City::Singapore, (0x47, 0x17, 0x4A), (0xBD, 0xEB, 0x92))),
+        // Malachite and gold domes.
+        ("moscow", town(City::Moscow, (0x1E, 0x46, 0x20), (0xF4, 0xC9, 0x5D))),
+        // Terracotta and the sea.
+        ("barcelona", town(City::Barcelona, (0x6E, 0x3B, 0x12), (0x8F, 0xD6, 0xFF))),
+        ("new-year", town(City::NewYear, (0x5B, 0x0F, 0x22), (0xFF, 0xD7, 0x7A))),
     ]
+}
+
+/// One of the themes that are about a city (or the New Year).
+#[cfg(test)]
+pub fn is_city_theme(name: &str, t: &Theme) -> bool {
+    t.city.is_some() && name != SHORE_THEME
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -371,23 +495,58 @@ pub struct MusicCfg {
     pub clock: bool,
 }
 
-/// The AI tab (#27): which of the well-known assistants it shows, and the
+/// The Apps tab, once the AI tab (#27): which of the well-known assistants it shows, and the
 /// user's own, apps on this PC or websites.
-#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AiCfg {
-    /// Built-in assistants left out, by their id (`crate::ai::Link::id`).
+    /// Built-in assistants left out, by their id (`crate::ai::Link::id`):
+    /// all of them until the user switches some on.
     pub hidden: Vec<String>,
     /// Added ones, after the built-in ones.
     pub apps: Vec<AiApp>,
+}
+
+impl Default for AiCfg {
+    fn default() -> Self {
+        Self { hidden: crate::ai::LINKS.iter().map(|l| l.id.to_string()).collect(), apps: Vec::new() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct AiApp {
     pub name: String,
-    /// What opens: `https://…`, a program's path or `shell:AppsFolder\<id>`.
+    /// What opens: `https://…`, `shell:AppsFolder\<id>`, or the path of a
+    /// program, a document or a folder (a folder's ends in `\`).
     pub target: String,
+    /// "Start work" opens it together with the others.
+    pub work: bool,
+}
+
+/// Quick Controls' three brightness buttons, in percent.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ControlsCfg {
+    pub day: f32,
+    pub evening: f32,
+    pub presentation: f32,
+}
+
+/// No button makes a screen so dark that the way back is hard to find.
+pub const LEVEL_MIN: f32 = 10.0;
+
+impl Default for ControlsCfg {
+    fn default() -> Self {
+        Self { day: 80.0, evening: 40.0, presentation: 100.0 }
+    }
+}
+
+impl ControlsCfg {
+    /// Day, evening and presentation, 0..=1.
+    pub fn levels(&self) -> [f32; 3] {
+        [self.day, self.evening, self.presentation].map(|v| v.clamp(LEVEL_MIN, 100.0) / 100.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -395,11 +554,13 @@ pub struct AiApp {
 pub struct CalendarCfg {
     /// A note on the island shortly before a followed calendar's events.
     pub notes: bool,
+    /// Turkey's official holidays, on their days.
+    pub holidays: bool,
 }
 
 impl Default for CalendarCfg {
     fn default() -> Self {
-        Self { notes: true }
+        Self { notes: true, holidays: true }
     }
 }
 
@@ -616,7 +777,7 @@ pub struct TaskbarCfg {
     pub desktop: bool,
     /// The short line on that strip; it lights up under the pointer either way.
     pub desktop_line: bool,
-    /// The button for Windows' search, after Start.
+    /// A search button after Start; Start itself searches too.
     pub search: bool,
     /// The microphone's button; a click opens its settings.
     pub mic: bool,
@@ -636,12 +797,19 @@ pub struct TaskbarCfg {
     pub start_logo: StartLogo,
     /// The Start button on the dock; off, the Windows key still opens Start (#40).
     pub start: bool,
+    /// A skyline along its top, while it floats at the bottom. Off is the
+    /// classic dock, with a straight edge.
+    pub skyline: bool,
+    /// Whose, with `skyline` on.
+    pub roofline: Roofline,
     /// Fitted to its contents, or the screen's whole width (#21).
     pub width: BarWidth,
-    /// The time and date on the dock too (the notch shows them when idle).
+    /// The time and date on the dock; the closed notch then leaves them out.
     pub clock: bool,
     /// The mouse wheel over the dock turns the volume.
     pub wheel_volume: bool,
+    /// The Start button opens Shore's own Start, not Windows'.
+    pub own_start: bool,
     /// Dock thickness in DIPs (32..=72): its height, or its width on a side edge.
     pub height: f32,
     /// Gap between the dock and the screen edge in DIPs (0..=24).
@@ -661,10 +829,10 @@ pub struct TaskbarCfg {
 impl Default for TaskbarCfg {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             preview: false,
             monitors: BarMonitors::All,
-            shape: BarShape::Notch,
+            shape: BarShape::Island,
             edge: BarEdge::Auto,
             autohide: true,
             under: false,
@@ -677,7 +845,7 @@ impl Default for TaskbarCfg {
             vertical_align: VerticalAlign::Centre,
             desktop: false,
             desktop_line: true,
-            search: true,
+            search: false,
             mic: true,
             network: true,
             net_speed: false,
@@ -687,12 +855,15 @@ impl Default for TaskbarCfg {
             language: true,
             start_logo: StartLogo::Accent,
             start: true,
+            skyline: true,
+            roofline: Roofline::Theme,
             width: BarWidth::Fit,
-            clock: false,
+            clock: true,
             wheel_volume: false,
-            height: 48.0,
-            gap: 8.0,
-            icons: 100.0,
+            own_start: true,
+            height: 50.0,
+            gap: 18.0,
+            icons: 120.0,
             pinned: None,
             windows_pins: None,
             tray_order: Vec::new(),
@@ -705,6 +876,12 @@ impl TaskbarCfg {
     /// floated over them.
     pub fn keeps_room(&self) -> bool {
         self.hiding() == BarHide::Off && !self.under
+    }
+
+    /// Whether a screen's dock shows the time for all to see: not one that
+    /// always hides.
+    pub fn shows_clock_on(&self, primary: bool) -> bool {
+        self.clock && self.hiding() != BarHide::Always && (primary || self.monitors == BarMonitors::All)
     }
 
     pub fn hiding(&self) -> BarHide {
@@ -768,6 +945,10 @@ pub struct WidgetsCfg {
     /// The town whose weather to show; none is asked for while empty.
     pub place: String,
     pub units: TempUnit,
+    /// The Turkish central bank's rates, asked for as the tab or Start opens.
+    pub rates: bool,
+    /// Prayer times for the weather's province, worked out here.
+    pub prayers: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Default)]
@@ -777,9 +958,19 @@ pub struct WallpapersCfg {
     pub daily: bool,
     /// The section of the Wallpapers tab it comes from.
     pub from: Section,
+    /// The user's own pictures, for "My folder"; empty: `data\my-wallpapers`.
+    pub folder: String,
+    /// A theme's picture on the desktop changes for its night one and back.
+    pub day_night: bool,
 }
 
 impl WallpapersCfg {
+    /// Whether the desktop follows day and night; the picture of the day
+    /// would be in its way.
+    pub fn turns(&self) -> bool {
+        self.day_night && !self.daily
+    }
+
     /// Where a new picture comes from every day, if that is on.
     pub fn section(&self) -> Option<Section> {
         self.daily.then_some(self.from)
@@ -851,6 +1042,7 @@ pub struct Config {
     pub preview: PreviewCfg,
     pub screenshots: ScreenshotsCfg,
     pub ai: AiCfg,
+    pub controls: ControlsCfg,
 }
 
 impl Default for Config {
@@ -858,7 +1050,7 @@ impl Default for Config {
         let mut c = Self {
             general: General::default(),
             island: IslandCfg::default(),
-            theme: "glass".into(),
+            theme: SHORE_THEME.into(),
             themes: BTreeMap::new(),
             panels: PANELS.map(String::from).to_vec(),
             panels_version: 0,
@@ -875,6 +1067,7 @@ impl Default for Config {
             preview: PreviewCfg::default(),
             screenshots: ScreenshotsCfg::default(),
             ai: AiCfg::default(),
+            controls: ControlsCfg::default(),
         };
         c.add_builtin_themes();
         c
@@ -898,6 +1091,7 @@ impl Config {
 
     /// Adds the tabs that are newer than the user's list of them.
     fn add_later_panels(&mut self) {
+        self.panels.retain(|p| !GONE_PANELS.iter().any(|g| p.eq_ignore_ascii_case(g)));
         if self.panels.is_empty() {
             return;
         }
@@ -915,6 +1109,15 @@ impl Config {
             .or_else(|| self.themes.get("glass"))
             // `add_builtin_themes` always inserts "glass", so this cannot fail.
             .expect("built-in glass theme is always present")
+    }
+
+    /// Whose skyline the dock is to show; none is the classic, straight edge.
+    pub fn skyline(&self) -> Option<City> {
+        match self.taskbar.roofline {
+            _ if !self.taskbar.skyline => None,
+            Roofline::Theme => self.active_theme().city,
+            Roofline::Of(city) => Some(city),
+        }
     }
 }
 
@@ -996,24 +1199,72 @@ mod tests {
     }
 
     #[test]
-    fn taskbar_defaults_off_48_all_monitors_not_imported() {
+    fn the_dock_is_on_by_default_on_all_monitors_and_not_imported() {
         let t = Config::default().taskbar;
-        assert!(!t.enabled && !t.preview);
-        assert_eq!((t.monitors, t.edge, t.height, t.pinned.clone()), (BarMonitors::All, BarEdge::Auto, 48.0, None));
+        assert!(t.enabled && !t.preview && t.clock);
+        assert_eq!((t.monitors, t.edge, t.height, t.pinned.clone()), (BarMonitors::All, BarEdge::Auto, 50.0, None));
     }
 
     #[test]
-    fn an_island_dock_gap_defaults_to_8_and_is_clamped() {
-        let island = TaskbarCfg { shape: BarShape::Island, ..TaskbarCfg::default() };
-        assert_eq!(island.gap_dip(), 8.0);
+    fn every_city_has_a_theme_whose_words_and_accent_stand_out() {
+        let light = |c: Rgba| {
+            let of = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * of(c.0) + 0.7152 * of(c.1) + 0.0722 * of(c.2)
+        };
+        let c = Config::default();
+        let towns: Vec<(&String, &Theme)> = c.themes.iter().filter(|(n, t)| is_city_theme(n, t)).collect();
+        assert_eq!(towns.len(), City::ALL.len());
+        assert!(City::ALL.iter().all(|city| towns.iter().any(|(name, t)| t.city == Some(*city) && *name == city.name())));
+        for (name, t) in towns {
+            assert!((light(t.text) + 0.05) / (light(t.tint) + 0.05) >= 7.0, "{name}: words");
+            assert!((light(t.accent) + 0.05) / (light(t.tint) + 0.05) >= 4.5, "{name}: accent");
+        }
+        assert_eq!(parse("[themes.mine]\ncity=\"hong-kong\"").unwrap().themes["mine"].city, Some(City::HongKong));
+    }
+
+    #[test]
+    fn a_skyline_goes_with_any_colours() {
+        let of = |text: &str| parse(text).unwrap().skyline();
+        assert_eq!(of(""), Some(City::NewYork), "Shore's own look");
+        assert_eq!((of("theme = \"tokyo\""), of("theme = \"ocean\"")), (Some(City::Tokyo), None), "the theme's, unless chosen");
+        for city in City::ALL {
+            let c = parse(&format!("theme = \"ocean\"\n[taskbar]\nroofline = \"{}\"", city.name())).unwrap();
+            assert_eq!((c.skyline(), c.active_theme().accent), (Some(city), Rgba(0x66, 0xCC, 0xFF, 0xFF)));
+        }
+        // The classic edge, also with a city's colours or a city still named.
+        assert_eq!(of("theme = \"tokyo\"\n[taskbar]\nskyline = false\nroofline = \"paris\""), None);
+        assert!(parse("[taskbar]\nroofline = \"atlantis\"").is_err());
+    }
+
+    #[test]
+    fn the_dock_has_a_skyline_and_no_search_button_until_chosen() {
+        let t = TaskbarCfg::default();
+        assert!(t.skyline && !t.search && t.start);
+    }
+
+    #[test]
+    fn a_dock_that_always_hides_or_is_on_another_screen_shows_no_time() {
+        let t = |text: &str| parse(&format!("[taskbar]\n{text}\n")).unwrap().taskbar;
+        assert!(t("").shows_clock_on(true) && t("").shows_clock_on(false));
+        assert!(!t("clock = false").shows_clock_on(true) && !t("hide = \"always\"").shows_clock_on(true));
+        assert!(t("monitors = \"primary\"").shows_clock_on(true) && !t("monitors = \"primary\"").shows_clock_on(false));
+    }
+
+    #[test]
+    fn the_gap_defaults_to_18_and_is_clamped() {
+        let island = TaskbarCfg::default();
+        assert_eq!(island.gap_dip(), 18.0);
         assert_eq!(TaskbarCfg { gap: 99.0, ..island }.gap_dip(), 24.0);
     }
 
     #[test]
-    fn the_dock_hangs_flush_from_its_edge_by_default() {
-        let t = TaskbarCfg::default();
+    fn the_dock_floats_by_default_and_hangs_flush_as_a_notch() {
+        assert_eq!(TaskbarCfg::default().shape, BarShape::Island);
+        let t = parse("[taskbar]\nshape = \"notch\"\n").unwrap().taskbar;
         assert_eq!((t.shape, t.gap_dip()), (BarShape::Notch, 0.0));
-        assert_eq!(parse("[taskbar]\nshape = \"island\"\n").unwrap().taskbar.shape, BarShape::Island);
     }
 
     #[test]
@@ -1166,11 +1417,11 @@ speed = \"quick\"
     fn empty_text_gives_defaults() {
         let c = parse("").unwrap();
         assert_eq!(c.panels, PANELS);
-        assert_eq!(c.theme, "glass");
+        assert_eq!(c.theme, "shore");
         assert!(!c.music.lyrics);
         assert_eq!(c.clipboard.max_items, 200);
-        assert_eq!(c.island.collapsed_w, 200.0);
-        assert_eq!(c.island.shape, Shape::Hanging);
+        assert_eq!(c.island.collapsed_w, 230.0);
+        assert_eq!(c.island.shape, Shape::Floating);
     }
 
     #[test]
@@ -1180,6 +1431,14 @@ speed = \"quick\"
         assert_eq!(panels("panels = [\"music\", \"tools\"]"), ["music", "todo", "notes", "tools", "shelf", "screentime"]);
         assert_eq!(panels("panels = [\"music\", \"tools\"]\npanels_version = 1"), ["music", "todo", "tools"]);
         assert_eq!(panels("panels = [\"music\", \"tools\"]\npanels_version = 2"), ["music", "tools"]);
+    }
+
+    #[test]
+    fn the_notifications_tab_is_gone_even_from_an_older_list() {
+        let panels = |text: &str| parse(text).unwrap().panels;
+        assert_eq!(panels("panels = [\"music\", \"Notifications\", \"tools\"]\npanels_version = 2"), ["music", "tools"]);
+        assert!(!PANELS.contains(&"notifications"));
+        assert!(!parse("").unwrap().panels.iter().any(|p| p == "notifications"));
     }
 
     #[test]
@@ -1193,7 +1452,7 @@ speed = \"quick\"
     fn themes_are_listed_built_in_ones_first() {
         let c = parse("[themes.aqua]\ntint=\"#101010\"").unwrap();
         let names = c.theme_names();
-        assert_eq!((names[0], names[1], *names.last().unwrap()), ("wallpaper", "glass", "aqua"));
+        assert_eq!((names[0], names[1], *names.last().unwrap()), ("shore", "wallpaper", "aqua"));
         assert_eq!(names.len(), c.themes.len());
         assert_eq!(parse("theme = \"ocean\"").unwrap().active_theme().accent, Rgba(0x66, 0xCC, 0xFF, 0xFF));
     }

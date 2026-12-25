@@ -1149,15 +1149,15 @@ mod tests {
 
     #[test]
     fn our_own_windows_take_the_icon_from_our_program() {
-        let own = r"E:\app\pixelperch.exe";
-        let pkg = r"shell:AppsFolder\PixelPerch!App".to_string();
+        let own = r"E:\app\shore.exe";
+        let pkg = r"shell:AppsFolder\Shore!App".to_string();
         // Someone else's app: pin, then its app id, then its program.
         assert_eq!(
             icon_order(Some("pin".into()), Some(pkg.clone()), r"C:\x.exe", own, None, None),
             ["pin".to_string(), pkg.clone(), r"C:\x.exe".to_string()]
         );
         // Ours (any letter case): the program first.
-        assert_eq!(icon_order(None, Some(pkg), r"e:\APP\PixelPerch.exe", own, None, None)[0], r"e:\APP\PixelPerch.exe");
+        assert_eq!(icon_order(None, Some(pkg), r"e:\APP\Shore.exe", own, None, None)[0], r"e:\APP\Shore.exe");
     }
 
     #[test]
@@ -1172,7 +1172,7 @@ mod tests {
     #[test]
     fn a_custom_window_icon_comes_after_the_pin_and_before_the_program() {
         // As Windows' taskbar: a pinned app keeps its pin's icon (#63).
-        let own = r"E:\app\pixelperch.exe";
+        let own = r"E:\app\shore.exe";
         let v = icon_order(Some("pin".into()), Some("entry".into()), r"C:\files.exe", own, None, Some("window:7:9".into()));
         assert_eq!(v, ["pin", "window:7:9", "entry", r"C:\files.exe"]);
         let v = icon_order(None, Some("entry".into()), r"C:\files.exe", own, None, Some("window:7:9".into()));
@@ -1182,7 +1182,7 @@ mod tests {
     #[test]
     fn an_app_whose_program_has_no_icon_shows_its_windows_own() {
         // Avalonia apps set their icon on the window only (#49).
-        let own = r"E:\app\pixelperch.exe";
+        let own = r"E:\app\shore.exe";
         let v = icon_order(Some("pin".into()), Some("entry".into()), r"C:\game.exe", own, Some("window:7".into()), None);
         assert_eq!(v, ["window:7", "pin", "entry", r"C:\game.exe"]);
     }
@@ -1241,7 +1241,7 @@ mod tests {
 
     #[test]
     fn end_task_never_ends_pixelperch_or_explorer_and_ends_each_program_once() {
-        let running = [(10, "C:\\A\\app.exe"), (10, "C:\\A\\app.exe"), (11, "C:\\A\\app.exe"), (7, "C:\\Windows\\Explorer.EXE"), (5, "E:\\pp\\pixelperch.exe")];
+        let running = [(10, "C:\\A\\app.exe"), (10, "C:\\A\\app.exe"), (11, "C:\\A\\app.exe"), (7, "C:\\Windows\\Explorer.EXE"), (5, "E:\\pp\\shore.exe")];
         assert_eq!(to_end(&running, 5), [10, 11]);
     }
 }

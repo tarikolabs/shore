@@ -330,13 +330,23 @@ pub fn valid_app_id(id: &str) -> bool {
 /// Opens what the shell finds at `parsing` by invoking its item directly,
 /// so nothing is ever parsed as a command line.
 pub fn invoke_item(parsing: &str) -> bool {
+    invoke(parsing, 0)
+}
+
+/// The same from a thread that ends right after: returns only once Windows
+/// is done with it.
+pub fn invoke_item_and_wait(parsing: &str) -> bool {
+    invoke(parsing, windows::Win32::UI::Shell::SEE_MASK_NOASYNC)
+}
+
+fn invoke(parsing: &str, more: u32) -> bool {
     unsafe {
         let item: windows::core::Result<IShellItem> = SHCreateItemFromParsingName(&HSTRING::from(parsing), None);
         let Ok(item) = item else { return false };
         let Ok(pidl) = SHGetIDListFromObject(&item) else { return false };
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI,
+            fMask: SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI | more,
             lpIDList: pidl.cast(),
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()

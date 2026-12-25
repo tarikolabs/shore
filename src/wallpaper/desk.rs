@@ -6,6 +6,8 @@ use windows::Win32::UI::Shell::{DesktopWallpaper, IDesktopWallpaper};
 use windows::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
 use windows::core::{HSTRING, PCWSTR, PWSTR, Result, w};
 
+use crate::layout::RectI;
+
 /// A screen (as Windows names it) and its picture; empty for none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slot {
@@ -46,6 +48,23 @@ pub fn now() -> Result<Vec<Slot>> {
     }
 }
 
+/// Where the connected screens are, by the names `now` gives them.
+pub fn places() -> Result<Vec<(String, RectI)>> {
+    let d = desktop()?;
+    unsafe {
+        let mut out = Vec::new();
+        for i in 0..d.GetMonitorDevicePathCount()? {
+            let screen = taken(d.GetMonitorDevicePathAt(i)?);
+            if let Ok(r) = d.GetMonitorRECT(&HSTRING::from(&screen)) {
+                if r.right > r.left {
+                    out.push((screen, RectI { left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// The pictures of Windows' virtual desktops (Win+Tab). Each has its own,
 /// and `now` only tells of the one in use.
 pub fn on_virtual_desktops() -> Vec<String> {
@@ -77,6 +96,16 @@ pub fn on_virtual_desktops() -> Vec<String> {
 /// `path` on every screen.
 pub fn set_all(path: &str) -> Result<()> {
     unsafe { desktop()?.SetWallpaper(PCWSTR::null(), &HSTRING::from(path)) }
+}
+
+/// A picture on some of the screens; the others keep theirs.
+pub fn set_some(slots: &[Slot]) -> Result<()> {
+    let d = desktop()?;
+    slots.iter().fold(Ok(()), |done, s| {
+        // One screen gone since must not keep the others from theirs.
+        let r = unsafe { d.SetWallpaper(&HSTRING::from(&s.screen), &HSTRING::from(&s.path)) };
+        done.and(r)
+    })
 }
 
 /// Puts each screen's own picture back.

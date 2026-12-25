@@ -6,12 +6,12 @@ use windows::Foundation::Uri;
 use windows::Storage::Streams::{DataReader, InputStreamOptions};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior};
 use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpResponseMessage};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoIncrementMTAUsage, CoInitializeEx};
 use windows::core::{HSTRING, Result};
 
 use crate::log;
 
-const USER_AGENT: &str = "PixelPerch";
+const USER_AGENT: &str = "Shore";
 /// Larger answers are refused.
 const MAX_BYTES: u32 = 40 * 1024 * 1024;
 
@@ -94,8 +94,21 @@ fn read_capped(mut next: impl FnMut() -> Result<Vec<u8>>, most: u32) -> Result<O
     }
 }
 
+/// Keeps Windows' web parts loaded from the first request on. They could go
+/// with the last thread that used them, and the next request then crashed:
+/// what `windows` remembers of them pointed to nothing.
+fn keep_loaded() {
+    static KEPT: std::sync::Once = std::sync::Once::new();
+    KEPT.call_once(|| {
+        if let Err(e) = unsafe { CoIncrementMTAUsage() } {
+            log::debug(&format!("keeping COM loaded failed: {e}"));
+        }
+    });
+}
+
 /// Runs `job` on a thread of its own, ready for `Net`.
 pub fn spawn(name: &str, job: impl FnOnce() + Send + 'static) {
+    keep_loaded();
     let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

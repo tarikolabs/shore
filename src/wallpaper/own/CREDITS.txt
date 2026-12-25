@@ -1,0 +1,15 @@
+The two photos built into Shore, made smaller and otherwise unchanged:
+
+new-york-bay.jpg
+  "Lower Manhattan from Jersey City July 2014 002" by King of Hearts
+  https://commons.wikimedia.org/wiki/File:Lower_Manhattan_from_Jersey_City_July_2014_002.jpg
+  CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/
+
+new-york-dusk.jpg
+  "New York-5985" by amberapparently
+  https://commons.wikimedia.org/wiki/File:New_York-5985_(30592508034).jpg
+  CC BY 2.0, https://creativecommons.org/licenses/by/2.0/
+
+The photos of the other themes are not in the program. Shore fetches them from
+Wikimedia Commons when you ask for them; the README names their makers:
+https://github.com/tarikokutan-debug/shore#source-and-licence

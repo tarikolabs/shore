@@ -4,9 +4,13 @@
 //! `data\wallpapers`.
 
 pub mod colours;
+pub mod daylight;
 pub mod desk;
+pub mod mine;
 pub mod panel;
 pub mod sources;
+pub mod themed;
+pub mod today;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::calendar::dates::Day;
 use crate::events::{AppEvent, EventSender};
+use crate::layout::RectI;
 use crate::log;
 use crate::monitors;
 use crate::net::{self, Net};
@@ -34,7 +39,9 @@ const SETTLE_STEP: Duration = Duration::from_millis(50);
 const YOURS: &str = "yours-";
 // What went wrong, in English: the tab translates them where it shows them.
 const OFFLINE: &str = k!("The picture service didn't answer");
+const NO_PICTURES: &str = k!("There are no pictures in the folder yet");
 const NOT_SET: &str = k!("Windows didn't take the picture");
+const GONE: &str = k!("That screen isn't there any more");
 const NOT_KEPT: &str = k!("Couldn't keep a copy of your own wallpaper, so nothing was changed");
 
 /// A wallpaper in the tab.
@@ -43,6 +50,15 @@ pub enum Pick {
     /// The user's own, from before ours.
     Yours,
     Picture(String),
+}
+
+/// A connected screen and what it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    /// As Windows' wallpaper service names it.
+    pub screen: String,
+    pub at: RectI,
+    pub pick: Pick,
 }
 
 /// Small pixels of a card, ready to upload (premultiplied BGRA).
@@ -62,8 +78,8 @@ impl std::fmt::Debug for Pixels {
 #[derive(Debug)]
 pub enum News {
     Pictures(Section, Vec<Picture>),
-    /// What the desktop shows.
-    Current(Pick),
+    /// What each screen shows, from left to right.
+    Current(Vec<Shown>),
     Thumb(Pick, Pixels),
     /// The section's list is up to date, or why not.
     Looked(Section, Result<(), String>),
@@ -93,7 +109,7 @@ struct Listed {
 }
 
 fn list_file(s: Section) -> String {
-    format!("list-{}.json", s.name())
+    format!("shown-{}.json", s.name())
 }
 
 fn dir() -> PathBuf {
@@ -163,6 +179,29 @@ fn current(slots: &[Slot], folder: &Path) -> Pick {
     slots.iter().find_map(|s| ours(&s.path, folder)).map_or(Pick::Yours, Pick::Picture)
 }
 
+/// What each screen shows, from left to right.
+fn shown(slots: &[Slot], places: &[(String, RectI)], folder: &Path) -> Vec<Shown> {
+    let mut out: Vec<Shown> = slots
+        .iter()
+        .map(|s| Shown {
+            screen: s.screen.clone(),
+            at: places.iter().find(|(screen, _)| *screen == s.screen).map(|(_, at)| *at).unwrap_or_default(),
+            pick: ours(&s.path, folder).map_or(Pick::Yours, Pick::Picture),
+        })
+        .collect();
+    out.sort_by_key(|s| (s.at.left, s.at.top));
+    out
+}
+
+fn send_current(tx: &EventSender, slots: &[Slot]) {
+    send(tx, News::Current(shown(slots, &desk::places().unwrap_or_default(), &dir())));
+}
+
+/// The screens a change is for: one, or all of them.
+fn meant(slots: &[Slot], on: Option<&str>) -> Vec<Slot> {
+    slots.iter().filter(|s| on.is_none_or(|one| one == s.screen)).cloned().collect()
+}
+
 /// The extension for the copy; Windows keeps a JPEG without one when the
 /// original is gone.
 fn copy_ext(path: &Path) -> String {
@@ -223,7 +262,10 @@ fn keep_yours(slots: &[Slot], kept: &Kept) -> std::io::Result<Kept> {
 fn can_go(name: &str, slots: &[Slot], elsewhere: &[String], folder: &Path) -> bool {
     let known = !slots.is_empty() && slots.iter().all(|s| !s.path.is_empty());
     let old_list = name == "pictures.json";
-    let shown = slots.iter().map(|s| &s.path).chain(elsewhere).any(|p| same_path(Path::new(p), &folder.join(name)));
+    let mut all = slots.iter().map(|s| &s.path).chain(elsewhere);
+    // Tonight's picture stays by day, so that it is fetched once.
+    let its_other = sources::id_of_file(name).and_then(themed::other);
+    let shown = all.any(|p| same_path(Path::new(p), &folder.join(name)) || (its_other.is_some() && ours(p, folder).as_deref() == its_other));
     old_list || (known && !shown && (sources::id_of_file(name).is_some() || name.ends_with(".part")))
 }
 
@@ -240,18 +282,46 @@ fn tidy(slots: &[Slot]) {
     };
     let listed: Vec<String> = SECTIONS.iter().flat_map(|s| read_json::<Listed>(&list_file(s.0)).pictures).map(|p| format!("{}.jpg", p.id)).collect();
     // (A half-written card is another section's, being fetched now.)
-    remove(&folder.join("small"), &|name| !name.ends_with(".part") && !listed.iter().any(|l| l == name));
+    let unlisted = |name: &str| !name.ends_with(".part") && !listed.iter().any(|l| l == name);
+    remove(&folder.join("small"), &unlisted);
+    remove(&today::folder(), &unlisted);
     let elsewhere = desk::on_virtual_desktops();
     remove(&folder, &|name| can_go(name, slots, &elsewhere, &folder));
 }
 
-fn fetched(net: &Net, id: &str, size: (u32, u32), small: bool) -> Result<Vec<u8>, String> {
-    let url = sources::address(id, size, small).ok_or(OFFLINE)?;
-    let got = net.bytes(&url).map_err(|e| {
-        log::debug(&format!("wallpaper download failed: {:#010x}", e.code().0));
-        OFFLINE.to_string()
-    })?;
+/// How long Commons is left alone before it is asked once more.
+const COMMONS_AGAIN: Duration = Duration::from_secs(3);
+
+/// The whole picture, or one that fills a screen `width` wide where the
+/// source has several sizes.
+fn fetched(net: &Net, id: &str, width: u32) -> Result<Vec<u8>, String> {
+    if mine::is_mine(id) {
+        return mine::bytes(id);
+    }
+    if let Some(bytes) = sources::built_in(id) {
+        return Ok(bytes.to_vec());
+    }
+    let of_theme = themed::address(id, width);
+    let url = sources::address(id).or_else(|| of_theme.clone()).ok_or(OFFLINE)?;
+    let ask = || {
+        net.bytes(&url).map_err(|e| {
+            log::debug(&format!("wallpaper download failed: {:#010x}", e.code().0));
+            no_answer(&e)
+        })
+    };
+    let mut got = ask()?;
+    // Commons now and then refuses the first request and answers the next.
+    if got.is_none() && of_theme.is_some() {
+        std::thread::sleep(COMMONS_AGAIN);
+        got = ask()?;
+    }
     got.filter(|b| sources::is_picture(b)).ok_or(OFFLINE.to_string())
+}
+
+/// With Windows' code for why: on a company network that tells a blocked
+/// site from a proxy or a certificate that isn't trusted.
+fn no_answer(e: &windows::core::Error) -> String {
+    crate::i18n::trf("The picture service didn't answer ({})", &[&format!("{:#010x}", e.code().0)])
 }
 
 /// The picture cut to the screen, as a file.
@@ -260,7 +330,7 @@ fn full_file(net: &Net, id: &str, size: (u32, u32)) -> Result<PathBuf, String> {
     if file.exists() {
         return Ok(file);
     }
-    let bytes = fetched(net, id, size, false)?;
+    let bytes = fetched(net, id, size.0)?;
     let part = file.with_extension("part");
     save_cut(&bytes, size, &part).map_err(|e| {
         log::debug(&format!("cutting a wallpaper failed: {:#010x}", e.code().0));
@@ -299,7 +369,7 @@ pub fn look(tx: EventSender, section: Section, refresh: bool) {
             Pick::Yours => slots.iter().find(|s| !s.path.is_empty()).map(|s| PathBuf::from(&s.path)).or(copy),
             Pick::Picture(_) => copy,
         };
-        send(&tx, News::Current(now));
+        send_current(&tx, &slots);
         if let Some(path) = own {
             send_thumb(&tx, Pick::Yours, &path);
         }
@@ -312,34 +382,50 @@ pub fn look(tx: EventSender, section: Section, refresh: bool) {
     });
 }
 
-/// Today's pictures of a section, asked for once a day (Bing's can change
-/// at any time).
-fn todays(net: &Net, section: Section, size: (u32, u32)) -> Result<Listed, String> {
+/// Today's pictures of a section.
+fn todays(section: Section) -> Result<Listed, String> {
     let day = Day::today().number();
-    let known: Listed = read_json(&list_file(section));
-    if known.day == day && !known.pictures.is_empty() && !section.changes_any_time() {
-        return Ok(known);
+    let new = Listed { day, pictures: sources::of_day(section, day) };
+    if new.pictures.is_empty() {
+        return Err(NO_PICTURES.into());
     }
-    let got = sources::fetch(net, section, day, size).map_err(|e| {
-        log::debug(&format!("wallpaper list failed: {:#010x}", e.code().0));
-        OFFLINE
-    })?;
-    if got.is_empty() {
-        return Err(OFFLINE.into());
-    }
-    let new = Listed { day, pictures: got };
     if let Err(e) = write_json(&list_file(section), &new) {
         log::debug(&format!("wallpaper list not saved: {e}"));
     }
     Ok(new)
 }
 
+/// A small card of a picture; from GitHub that takes the whole picture.
+fn write_card(net: &Net, id: &str, to: &Path) -> Result<(), String> {
+    if mine::is_mine(id) {
+        return mine::write_card(id, to);
+    }
+    let part = to.with_extension("part");
+    let bytes = fetched(net, id, THUMB.0)?;
+    save_cut(&bytes, THUMB, &part).map_err(|e| e.message().to_string())?;
+    std::fs::rename(&part, to).map_err(|e| e.to_string())?;
+    if today::wants(id) {
+        // While it is here: a larger one for Today and Start.
+        let _ = std::fs::create_dir_all(today::folder());
+        let (large, part) = (today::file(id), today::file(id).with_extension("part"));
+        let kept = save_cut(&bytes, today::SIZE, &part).map_err(|e| e.message().to_string()).and_then(|()| std::fs::rename(&part, &large).map_err(|e| e.to_string()));
+        if let Err(e) = kept {
+            log::debug(&format!("larger city photo: {e}"));
+        }
+    }
+    Ok(())
+}
+
+/// So many in a row that don't come, and the rest isn't asked for.
+const GIVE_UP: usize = 2;
+
 fn look_for_new(tx: &EventSender, section: Section, known: &Listed) -> Result<(), String> {
     let net = Net::new().map_err(|_| OFFLINE)?;
-    let new = todays(&net, section, screen_size())?;
+    let new = todays(section)?;
     if new.pictures != known.pictures {
         send(tx, News::Pictures(section, new.pictures.clone()));
     }
+    let mut failed = Vec::new();
     for p in &new.pictures {
         let small = small_file(&p.id);
         if small.exists() {
@@ -348,16 +434,27 @@ fn look_for_new(tx: &EventSender, section: Section, known: &Listed) -> Result<()
             }
             continue;
         }
-        let got = fetched(&net, &p.id, THUMB, true).and_then(|b| write_whole(&small, &b).map_err(|e| e.to_string()));
-        match got {
-            Ok(()) => send_thumb(tx, Pick::Picture(p.id.clone()), &small),
-            Err(e) => log::debug(&e),
+        match write_card(&net, &p.id, &small) {
+            Ok(()) => {
+                failed.clear();
+                send_thumb(tx, Pick::Picture(p.id.clone()), &small);
+            }
+            Err(e) => {
+                log::debug(&e);
+                failed.push(e);
+                if section != Section::Mine && failed.len() >= GIVE_UP {
+                    break;
+                }
+            }
         }
     }
     // Not while a picture is being put up.
     let _one = JOB.lock().unwrap_or_else(|e| e.into_inner());
     tidy(&desk::now().unwrap_or_default());
-    Ok(())
+    match failed.pop() {
+        Some(e) if section != Section::Mine && !failed.is_empty() => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Waits until `done` says so of the desktop. Windows answers "set" at once
@@ -384,34 +481,54 @@ fn desk_now() -> Vec<Slot> {
     desk::now().unwrap_or_default()
 }
 
-/// Puts picture `id` on every screen, keeping the user's own first.
-fn put_up(net: &Net, id: &str, size: (u32, u32)) -> Result<Kept, String> {
+/// Puts picture `id` on every screen, or on one, keeping the user's own first.
+fn put_up(net: &Net, id: &str, on: Option<&str>, size: (u32, u32)) -> Result<Kept, String> {
     let file = full_file(net, id, size)?;
-    let slots = desk::now().map_err(|_| NOT_SET)?;
+    // Only of the screens that change: the others go on showing theirs.
+    let slots = meant(&desk::now().map_err(|_| NOT_SET)?, on);
+    if on.is_some() && slots.is_empty() {
+        return Err(GONE.into());
+    }
     let kept = keep_yours(&slots, &read_kept()?).map_err(|e| {
         log::debug(&format!("keeping the old wallpaper failed: {e}"));
         NOT_KEPT
     })?;
-    desk::set_all(&file.to_string_lossy()).map_err(|e| {
+    let path = file.to_string_lossy().into_owned();
+    let done = match on {
+        None => desk::set_all(&path),
+        Some(_) => desk::set_some(&slots.iter().map(|s| Slot { path: path.clone(), ..s.clone() }).collect::<Vec<_>>()),
+    };
+    done.map_err(|e| {
         log::debug(&format!("setting the wallpaper failed: {:#010x}", e.code().0));
         NOT_SET
     })?;
-    settled(|s| all_show(s, &file), desk_now, SETTLE).then_some(kept).ok_or(NOT_SET.into())
+    settled(|s| all_show(&meant(s, on), &file), desk_now, SETTLE).then_some(kept).ok_or(NOT_SET.into())
 }
 
-/// The user's own wallpaper again, from the copies.
-fn put_back() -> Result<(), String> {
+/// The screens to give their own picture back: those that show one of ours,
+/// or none. One that shows the user's own keeps it, kept here or not.
+fn to_restore(slots: &[Slot], on: Option<&str>, folder: &Path) -> Vec<Slot> {
+    meant(slots, on).into_iter().filter(|s| s.path.is_empty() || ours(&s.path, folder).is_some()).collect()
+}
+
+/// The user's own wallpaper again, from the copies: everywhere, or on one.
+fn put_back(on: Option<&str>) -> Result<(), String> {
     let kept = read_kept()?;
     if kept.yours.is_empty() {
         return Err(k!("There is no wallpaper of your own to go back to").into());
     }
-    let slots = own_slots(&kept, &desk_now(), &dir());
-    desk::set_each(&slots).map_err(|_| NOT_SET.to_string())?;
+    let (folder, before) = (dir(), desk_now());
+    let slots = own_slots(&kept, &to_restore(&before, on, &folder), &folder);
+    if slots.is_empty() && !before.is_empty() {
+        return if meant(&before, on).is_empty() { Err(GONE.into()) } else { Ok(()) };
+    }
+    // `set_each` knows how to show no picture at all, but only everywhere.
+    let done = if slots.len() == before.len() { desk::set_each(&slots) } else { desk::set_some(&slots) };
+    done.map_err(|_| NOT_SET.to_string())?;
     let shows = |now: &[Slot], s: &Slot| now.iter().any(|n| n.screen == s.screen && same_path(Path::new(&n.path), Path::new(&s.path)));
-    let folder = dir();
     let done = |now: &[Slot]| {
         let mut own = slots.iter().filter(|s| !s.path.is_empty()).peekable();
-        !now.is_empty() && if own.peek().is_some() { own.all(|s| shows(now, s)) } else { current(now, &folder) == Pick::Yours }
+        !now.is_empty() && if own.peek().is_some() { own.all(|s| shows(now, s)) } else { current(&meant(now, on), &folder) == Pick::Yours }
     };
     settled(done, desk_now, SETTLE).then_some(()).ok_or(NOT_SET.into())
 }
@@ -429,23 +546,77 @@ fn own_slots(kept: &Kept, now: &[Slot], folder: &Path) -> Vec<Slot> {
 fn after_change(tx: &EventSender) {
     let slots = desk_now();
     if !slots.is_empty() {
-        send(tx, News::Current(current(&slots, &dir())));
+        send_current(tx, &slots);
         tidy(&slots);
     }
 }
 
-/// Changes the wallpaper, as clicked.
-pub fn choose(tx: EventSender, pick: Pick, size: (u32, u32)) {
+/// Whether the desktop's picture is another one tomorrow.
+pub fn changes_daily(cfg: &crate::config::Config) -> bool {
+    cfg.wallpapers.section().is_some()
+}
+
+/// Changes the wallpaper, as clicked: on screen `on`, or on all of them.
+pub fn choose(tx: EventSender, pick: Pick, on: Option<String>, size: (u32, u32)) {
     net::spawn("wallpaper", move || {
         let _one = JOB.lock().unwrap_or_else(|e| e.into_inner());
         let done = match &pick {
-            Pick::Yours => put_back(),
-            Pick::Picture(id) => Net::new().map_err(|_| OFFLINE.to_string()).and_then(|net| put_up(&net, id, size).map(|_| ())),
+            Pick::Yours => put_back(on.as_deref()),
+            Pick::Picture(id) => Net::new().map_err(|_| OFFLINE.to_string()).and_then(|net| put_up(&net, id, on.as_deref(), size).map(|_| ())),
         };
         if done.is_ok() {
             after_change(&tx);
         }
         send(&tx, News::Changed(done));
+    });
+}
+
+/// Puts a theme's picture up on every screen; `then` is the other one of the
+/// two that change with the day, fetched now while the user is there.
+pub fn choose_theirs(tx: EventSender, id: &'static str, then: Option<&'static str>, size: (u32, u32)) {
+    net::spawn("wallpaper", move || {
+        let _one = JOB.lock().unwrap_or_else(|e| e.into_inner());
+        let net = Net::new().map_err(|_| OFFLINE.to_string());
+        let done = net.as_ref().map_err(Clone::clone).and_then(|net| put_up(net, id, None, size).map(|_| ()));
+        if done.is_ok() {
+            after_change(&tx);
+        }
+        let up = done.is_ok();
+        send(&tx, News::Changed(done));
+        if let (true, Some(then), Ok(net)) = (up, then, &net)
+            && let Err(e) = full_file(net, then, size)
+        {
+            // Asked for again when its time comes.
+            log::debug(&e);
+        }
+    });
+}
+
+/// The screens whose theme picture is the other one by now, each with the one
+/// to show. A screen the user gave anything else keeps that.
+fn to_turn(slots: &[Slot], night: bool, folder: &Path) -> Vec<(String, &'static str)> {
+    let turned = |s: &Slot| ours(&s.path, folder).and_then(|id| themed::turned(&id, night));
+    slots.iter().filter_map(|s| Some((s.screen.clone(), turned(s)?))).collect()
+}
+
+/// Changes a theme's day picture for its night one, or back.
+pub fn turn(tx: EventSender, night: bool, size: (u32, u32)) {
+    net::spawn("wallpaper", move || {
+        let _one = JOB.lock().unwrap_or_else(|e| e.into_inner());
+        let slots = desk_now();
+        let due = to_turn(&slots, night, &dir());
+        let Some((_, first)) = due.first().cloned() else { return };
+        let Ok(net) = Net::new() else { return };
+        let done = if due.len() == slots.len() && due.iter().all(|(_, id)| *id == first) {
+            put_up(&net, first, None, size).map(|_| ())
+        } else {
+            due.iter().try_for_each(|(screen, id)| put_up(&net, id, Some(screen), size).map(|_| ()))
+        };
+        // What failed is tried again with the next look at the clock.
+        if let Err(e) = done {
+            log::debug(&e);
+        }
+        after_change(&tx);
     });
 }
 
@@ -463,12 +634,12 @@ pub fn daily(tx: EventSender, section: Section, size: (u32, u32)) {
 
 fn put_up_todays(section: Section, size: (u32, u32)) -> Result<bool, String> {
     let net = Net::new().map_err(|_| OFFLINE)?;
-    let listed = todays(&net, section, size)?;
+    let listed = todays(section)?;
     let first = listed.pictures.first().ok_or(OFFLINE)?;
     if read_kept()?.daily == first.id {
         return Ok(false);
     }
-    let kept = put_up(&net, &first.id, size)?;
+    let kept = put_up(&net, &first.id, None, size)?;
     write_json("kept.json", &Kept { daily: first.id.clone(), ..kept }).map_err(|e| e.to_string())?;
     Ok(true)
 }
@@ -518,9 +689,23 @@ mod tests {
         // Another virtual desktop still shows it.
         let elsewhere = [r"e:\app\data\wallpapers\OHR.Old_EN-US1_1920x1080.jpg".to_string()];
         assert!(!can_go("OHR.Old_EN-US1_1920x1080.jpg", &shown, &elsewhere, folder));
-        for name in ["yours-1-0.jpg", "yours-1-0.png", "kept.json", "list-calm.json", "holiday.jpg"] {
+        for name in ["yours-1-0.jpg", "yours-1-0.png", "kept.json", "shown-calm.json", "holiday.jpg"] {
             assert!(!can_go(name, &shown, &[], folder), "{name}");
         }
+    }
+
+    #[test]
+    fn day_and_night_change_only_where_a_themes_picture_is_up() {
+        let folder = Path::new(FOLDER);
+        let on = |screen: &str, path: &str| Slot { screen: screen.into(), path: path.into() };
+        let slots = [on("A", r"E:\App\data\wallpapers\wm-london_1920x1080.jpg"), on("B", r"D:\own.jpg"), on("C", r"E:\App\data\wallpapers\wm-tokyo_1920x1080.jpg")];
+        // Tokyo's is a night picture already, and B is the user's.
+        assert_eq!(to_turn(&slots, true, folder), [("A".to_string(), "wm-london-night")]);
+        assert_eq!(to_turn(&slots, false, folder), [("C".to_string(), "wm-tokyo-day")]);
+        // The one of the other half of the day isn't fetched every day.
+        let london = [slots[0].clone()];
+        assert!(!can_go("wm-london-night_1920x1080.jpg", &london, &[], folder));
+        assert!(can_go("wm-paris-night_1920x1080.jpg", &london, &[], folder));
     }
 
     #[test]
@@ -560,6 +745,28 @@ mod tests {
     }
 
     #[test]
+    fn screens_are_told_from_left_to_right_each_with_its_picture() {
+        let folder = Path::new(FOLDER);
+        let on = |screen: &str, path: &str| Slot { screen: screen.into(), path: path.into() };
+        let slots = [on("A", r"E:\App\data\wallpapers\ps-7_1920x1080.jpg"), on("B", r"D:\own.jpg")];
+        let at = |left| RectI { left, top: 0, right: left + 1920, bottom: 1080 };
+        let all = shown(&slots, &[("A".into(), at(0)), ("B".into(), at(-1920))], folder);
+        assert_eq!(all.iter().map(|s| (s.screen.as_str(), s.pick.clone())).collect::<Vec<_>>(), [("B", Pick::Yours), ("A", Pick::Picture("ps-7".into()))]);
+    }
+
+    #[test]
+    fn going_back_touches_only_screens_that_show_one_of_ours() {
+        let folder = Path::new(FOLDER);
+        let on = |screen: &str, path: &str| Slot { screen: screen.into(), path: path.into() };
+        let slots = [on("A", r"E:\App\data\wallpapers\ps-7_1920x1080.jpg"), on("B", r"D:\own.jpg"), on("C", r"E:\App\data\wallpapers\ps-8_1920x1080.jpg")];
+        let names = |of: Vec<Slot>| of.into_iter().map(|s| s.screen).collect::<Vec<_>>();
+        // B's own was never copied: taking another's for it would lose it.
+        assert_eq!(names(to_restore(&slots, None, folder)), ["A", "C"]);
+        assert_eq!(names(to_restore(&slots, Some("C"), folder)), ["C"]);
+        assert!(to_restore(&slots, Some("B"), folder).is_empty() && meant(&slots, Some("gone")).is_empty());
+    }
+
+    #[test]
     fn a_change_counts_only_once_windows_shows_it() {
         // As measured: the old path for a while, then the new one.
         let asked = std::cell::Cell::new(0);
@@ -574,30 +781,66 @@ mod tests {
         assert!(!all_show(&[], new));
     }
 
-    /// By hand: `cargo test every_section_gives_pictures -- --ignored --nocapture`.
-    /// Asks the services only; the wallpaper stays as it is.
+    /// `cargo test live_wallpapers -- --ignored --nocapture`: fetches every
+    /// picture written down and makes its card. The desktop stays as it is.
     #[test]
     #[ignore]
-    fn every_section_gives_pictures() {
-        unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    fn live_wallpapers() {
+        let ids: Vec<String> = SECTIONS.iter().filter(|s| s.0 != Section::Mine).flat_map(|s| sources::all(s.0)).map(|p| p.id).collect();
+        // Through `net::spawn`, as the app does it.
+        let (done, all_done) = std::sync::mpsc::channel();
+        for some in ids.chunks(ids.len().div_ceil(8)) {
+            let (some, done) = (some.to_vec(), done.clone());
+            net::spawn("cards", move || {
+                let net = Net::new().unwrap();
+                let bad = |id: &String| {
+                    let file = std::env::temp_dir().join(format!("shore-{id}.jpg"));
+                    let made = write_card(&net, id, &file).and_then(|_| decode_pixels(&std::fs::read(&file).unwrap(), THUMB.0).map_err(|e| e.to_string()));
+                    let _ = std::fs::remove_file(&file);
+                    match made {
+                        Ok((w, h, _)) if (w, h) == THUMB => None,
+                        Ok((w, h, _)) => Some(format!("{id}: {w}x{h}")),
+                        Err(e) => Some(format!("{id}: {e}")),
+                    }
+                };
+                done.send((some.len(), some.iter().filter_map(bad).collect::<Vec<_>>())).unwrap();
+            });
         }
-        let net = Net::new().unwrap();
-        let (day, size) = (Day::today().number(), screen_size());
-        for (s, name, _) in SECTIONS {
-            let got = sources::fetch(&net, s, day, size).unwrap();
-            let tomorrow = sources::fetch(&net, s, day + 1, size).unwrap();
-            assert!(got.len() >= 8, "{name}: {}", got.len());
-            let first = &got[0].id;
-            fetched(&net, first, THUMB, true).unwrap_or_else(|e| panic!("{name} card: {e}"));
-            let full = fetched(&net, first, size, false).unwrap_or_else(|e| panic!("{name}: {e}"));
-            let file = std::env::temp_dir().join("pixelperch-section.jpg");
-            save_cut(&full, size, &file).unwrap();
-            let cut = std::fs::read(&file).unwrap();
-            std::fs::remove_file(&file).unwrap();
-            let (w, h, _) = decode_pixels(&cut, 10_000).unwrap();
-            assert_eq!((w, h), size);
-            println!("{name}: {} pictures, {} KB -> {} KB, new tomorrow: {}", got.len(), full.len() / 1024, cut.len() / 1024, tomorrow[0] != got[0]);
+        drop(done);
+        let (mut seen, mut bad) = (0, Vec::new());
+        for (n, b) in all_done {
+            seen += n;
+            bad.extend(b);
         }
+        assert_eq!(seen, ids.len());
+        std::thread::sleep(Duration::from_millis(300));
+        // Eight at a time is more than the app asks, and one or two of the
+        // hundreds may be refused for it: only what fails again is gone.
+        if !bad.is_empty() {
+            println!("asked again: {bad:?}");
+            std::thread::sleep(Duration::from_secs(5));
+            let net = Net::new().unwrap();
+            let again = std::env::temp_dir().join("shore-again.jpg");
+            bad.retain(|b| write_card(&net, b.split(':').next().unwrap(), &again).is_err());
+            let _ = std::fs::remove_file(&again);
+        }
+        println!("wallpapers: {} of {} came", ids.len() - bad.len(), ids.len());
+        assert!(bad.is_empty(), "{bad:?}");
+        // Once more when all those threads have ended, and again after that:
+        // the app does this with every click, on a new thread each time.
+        for _ in 0..3 {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let id = ids[0].clone();
+            net::spawn("full", move || {
+                let full = std::env::temp_dir().join("shore-full.jpg");
+                save_cut(&fetched(&Net::new().unwrap(), &id, 2560).unwrap(), (2560, 1440), &full).unwrap();
+                let (w, h, _) = decode_pixels(&std::fs::read(&full).unwrap(), 10_000).unwrap();
+                std::fs::remove_file(&full).unwrap();
+                tx.send((w, h)).unwrap();
+            });
+            assert_eq!(rx.recv().unwrap(), (2560, 1440));
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        println!("full size: fine");
     }
 }

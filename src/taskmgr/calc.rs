@@ -123,7 +123,7 @@ pub fn top_n(mut rows: Vec<AppRow>, sort: SortBy, n: usize) -> Vec<AppRow> {
     rows
 }
 
-const PROTECTED: [&str; 13] = [
+const PROTECTED: [&str; 14] = [
     "system",
     "registry",
     "smss.exe",
@@ -136,7 +136,8 @@ const PROTECTED: [&str; 13] = [
     "memory compression",
     "dwm.exe",
     "fontdrvhost.exe",
-    "pixelperch.exe",
+    "shore.exe",
+    "ada.exe",
 ];
 
 pub fn is_protected(image: &str) -> bool {
@@ -275,7 +276,7 @@ mod tests {
     #[test]
     fn protected_is_case_insensitive() {
         assert!(is_protected("CSRSS.EXE"));
-        assert!(is_protected("PixelPerch.exe"));
+        assert!(is_protected("Shore.exe") && is_protected("Ada.exe"));
         assert!(is_protected("Memory Compression"));
         assert!(!is_protected("chrome.exe"));
     }

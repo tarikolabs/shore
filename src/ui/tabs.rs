@@ -1,56 +1,79 @@
-//! The row of panel tabs at the top of the expanded island.
+//! The names of the open section's tabs, at the top of the open island. The
+//! sections themselves are in the islet below it (`ui/nav.rs`).
 
 use crate::i18n::tr;
 use crate::layout::RectF;
 use crate::panels::PanelId;
 use crate::ui::hit::{Action, HitRegion};
+use crate::ui::nav::Section;
 use crate::config::Rgba;
 use crate::ui::painter::{Align, Painter, TextStyle};
 
-pub const TAB_ROW_HEIGHT: f32 = 40.0;
-const TAB_SIZE: f32 = 32.0;
+pub const TAB_ROW_HEIGHT: f32 = 44.0;
 /// The room between a tab's content and the island's sides and bottom.
-const PANEL_INSET: f32 = 16.0;
-const TAB_GAP: f32 = 4.0;
-/// The corners of the light around a tab's icon.
-const TAB_LIGHT_R: f32 = 9.0;
+const PANEL_INSET: f32 = 18.0;
+/// Above the content when the section has no other tab.
+const TOP_ALONE: f32 = 16.0;
 
 /// Kept free on both sides of the tabs: an arrow to update with fits there.
-const SIDE: f32 = 44.0;
-
-const UPDATE_W: f32 = 64.0;
-const ARROW_W: f32 = 24.0;
+const SIDE: f32 = 40.0;
+const ARROW: f32 = 24.0;
+/// The words: how tall their pills are, what is free beside a word, and
+/// between two of them.
+const CHIP_H: f32 = 28.0;
+const CHIP_PAD: f32 = 14.0;
+const CHIP_PAD_MIN: f32 = 4.0;
+const CHIP_GAP: f32 = 4.0;
+const CHIP_TEXT: f32 = 12.5;
+const HERE_ALPHA: u8 = 0x24;
 const INK: Rgba = Rgba(0x10, 0x10, 0x12, 0xFF);
 
-/// Where `tabs` tabs go: the first one's left edge, and how far it is from
-/// one to the next. Many move closer together.
-fn row(full: RectF, tabs: usize) -> (f32, f32) {
-    let n = tabs.max(1) as f32;
-    let step = ((full.w - 2.0 * SIDE) / n).min(TAB_SIZE + TAB_GAP);
-    (full.x + (full.w - n * step) / 2.0, step)
+/// The tabs of the section `active` is in.
+fn group(order: &[PanelId], active: PanelId) -> Vec<PanelId> {
+    order.iter().copied().filter(|id| Section::of(*id) == Section::of(active)).collect()
 }
 
-/// The update button's place right of `tabs` tabs: a word, or only an arrow
-/// where there is little room.
-fn update_place(full: RectF, tabs: usize, word_w: f32) -> RectF {
-    let free = row(full, tabs).0 - full.x - 14.0;
-    let wide = word_w.max(UPDATE_W);
-    let w = if free >= wide + 4.0 { wide } else { ARROW_W };
-    RectF { x: full.x + full.w - 14.0 - w, y: full.y + 11.0, w, h: 24.0 }
+/// How tall the row of tabs is: a section with one tab has none.
+pub fn row_height(order: &[PanelId], active: PanelId) -> f32 {
+    if group(order, active).len() > 1 { TAB_ROW_HEIGHT } else { 0.0 }
+}
+
+/// The padding beside the words, and how much smaller they get, so that they
+/// fit in `room`.
+fn fit(words: f32, n: usize, room: f32) -> (f32, f32) {
+    let n = n.max(1) as f32;
+    let free = room - CHIP_GAP * (n - 1.0);
+    let pad = ((free - words) / (2.0 * n)).clamp(CHIP_PAD_MIN, CHIP_PAD);
+    (pad, ((free - 2.0 * n * pad) / words.max(1.0)).clamp(0.5, 1.0))
+}
+
+/// The pills of words `widths` wide, in the middle of the row.
+fn chips(full: RectF, widths: &[f32]) -> (Vec<RectF>, f32) {
+    let (pad, k) = fit(widths.iter().sum(), widths.len(), full.w - 2.0 * SIDE);
+    let all = widths.iter().map(|w| w * k + 2.0 * pad + CHIP_GAP).sum::<f32>() - CHIP_GAP;
+    let mut x = full.x + (full.w - all) / 2.0;
+    let rects = widths
+        .iter()
+        .map(|w| {
+            let r = RectF { x, y: full.y + 12.0, w: w * k + 2.0 * pad, h: CHIP_H };
+            x += r.w + CHIP_GAP;
+            r
+        })
+        .collect();
+    (rects, k)
+}
+
+/// The update button's place: right of the tabs, which leave it free.
+fn update_place(full: RectF) -> RectF {
+    RectF { x: full.x + full.w - 12.0 - ARROW, y: full.y + 14.0, w: ARROW, h: ARROW }
 }
 
 /// A new version can be put in place.
-pub fn draw_update(p: &mut Painter, full: RectF, tabs: usize, hits: &mut Vec<HitRegion>) {
-    let st = TextStyle { size: 11.5, weight: 700, color: INK, align: Align::Center, ..TextStyle::default() };
-    let word = tr("Update");
-    let r = update_place(full, tabs, p.text_width(word, &st).ceil() + 20.0);
+pub fn draw_update(p: &mut Painter, full: RectF, hits: &mut Vec<HitRegion>) {
+    let r = update_place(full);
     let accent = p.theme.accent;
     p.round_rect(r, r.h / 2.0, accent);
-    if r.w < UPDATE_W {
-        p.icon('\u{E896}', r, 11.0, INK);
-    } else {
-        p.text(word, r, &st);
-    }
+    p.icon('\u{E896}', r, 11.0, INK);
     hits.push(HitRegion { rect: r, action: Action::Update, drag: false });
 }
 
@@ -100,33 +123,43 @@ impl TabSlide {
     }
 }
 
-/// Draws tab icons centred in the top row (the active one bright with a dot
-/// under it) and returns the remaining area.
+/// Where the mark is at `slot` (counted within the section) among `rects`:
+/// between two of them while it slides.
+fn mark_at(rects: &[RectF], slot: f32) -> RectF {
+    let last = rects.len() - 1;
+    let slot = slot.clamp(0.0, last as f32);
+    let (a, b) = (rects[slot.floor() as usize], rects[slot.ceil() as usize]);
+    let t = slot.fract();
+    RectF { x: a.x + (b.x - a.x) * t, w: a.w + (b.w - a.w) * t, ..a }
+}
+
+/// Draws the names of the section's tabs in the top row, a pill behind the
+/// active one, and returns the remaining area. Its section's only tab gets
+/// all of the island.
 pub fn draw_tabs(p: &mut Painter, full: RectF, order: &[PanelId], active: PanelId, marker: Option<Marker>, hits: &mut Vec<HitRegion>) -> RectF {
-    let (mut x, step) = row(full, order.len());
-    let y = full.y + (TAB_ROW_HEIGHT - TAB_SIZE) / 2.0 + 4.0;
-    let theme = p.theme.clone();
-    let left = x;
-    for (index, &id) in order.iter().enumerate() {
-        let r = RectF { x, y, w: step, h: TAB_SIZE };
-        let selected = id == active;
-        let color = if selected { theme.text } else { theme.subtext };
-        // The dot's room is below the icon, so the icon's middle is not the cell's.
-        let icon = RectF { h: TAB_SIZE - 6.0, ..r };
-        p.icon(id.glyph(), icon, 15.0, color);
-        p.light_as(RectF { x: icon.x + 1.0, w: icon.w - 2.0, ..icon }, TAB_LIGHT_R);
-        if selected {
-            let dot = marker.unwrap_or_else(|| Marker::resting(index));
-            let center = left + (dot.slot + 0.5) * step;
-            let w = 4.0 + 10.0 * dot.stretch;
-            let rect = RectF { x: center - w / 2.0, y: r.y + TAB_SIZE - 6.0, w, h: 4.0 };
-            p.round_rect(rect, 1.0 + dot.stretch, theme.text);
-        }
-        hits.push(HitRegion { rect: r, action: Action::SelectTab(id), drag: false });
-        x += step;
+    let below = |top: f32| RectF { x: full.x + PANEL_INSET, y: full.y + top, w: full.w - 2.0 * PANEL_INSET, h: full.h - top - PANEL_INSET };
+    let tabs = group(order, active);
+    if tabs.len() < 2 {
+        return below(TOP_ALONE);
     }
-    // The same room at the sides and below (#22).
-    RectF { x: full.x + PANEL_INSET, y: full.y + TAB_ROW_HEIGHT + 6.0, w: full.w - 2.0 * PANEL_INSET, h: full.h - TAB_ROW_HEIGHT - 6.0 - PANEL_INSET }
+    let theme = p.theme.clone();
+    let st = TextStyle { size: CHIP_TEXT, weight: 600, align: Align::Center, ..TextStyle::default() };
+    let widths: Vec<f32> = tabs.iter().map(|id| p.text_width(tr(id.title()), &st).ceil() + 1.0).collect();
+    let (rects, k) = chips(full, &widths);
+    // The marker counts all tabs; this row starts at the section's first.
+    let before = order.iter().position(|id| *id == tabs[0]).unwrap_or(0) as f32;
+    let here = tabs.iter().position(|id| *id == active).unwrap_or(0);
+    let (slot, stretch) = marker.map_or((here as f32, 0.0), |m| (m.slot - before, m.stretch));
+    let mark = mark_at(&rects, slot);
+    let mark = RectF { x: mark.x - 3.0 * stretch, w: mark.w + 6.0 * stretch, ..mark };
+    p.round_rect(mark, CHIP_H / 2.0, Rgba(theme.text.0, theme.text.1, theme.text.2, HERE_ALPHA));
+    for (id, r) in tabs.iter().zip(&rects) {
+        let color = if *id == active { theme.text } else { theme.subtext };
+        p.light_as(*r, CHIP_H / 2.0);
+        p.text(tr(id.title()), *r, &TextStyle { size: CHIP_TEXT * k, color, ..st });
+        hits.push(HitRegion { rect: *r, action: Action::SelectTab(*id), drag: false });
+    }
+    below(TAB_ROW_HEIGHT + 6.0)
 }
 
 /// One wheel notch (Windows' WHEEL_DELTA).
@@ -184,23 +217,34 @@ mod tests {
         assert_eq!(slide.frame(now + SLIDE_MS / 2).unwrap().slot, 1.0);
     }
 
+    const FULL: RectF = RectF { x: 0.0, y: 0.0, w: 520.0, h: 300.0 };
+
     #[test]
-    fn the_update_button_stays_clear_of_the_tabs() {
-        let full = |w| RectF { x: 0.0, y: 0.0, w, h: 260.0 };
-        for (w, n) in [(560.0, 14), (520.0, 14), (800.0, 14), (520.0, 6), (520.0, 1)] {
-            let (x, step) = row(full(w), n);
-            let r = update_place(full(w), n, UPDATE_W);
-            assert!(r.x >= x + n as f32 * step && r.x + r.w <= w, "{w} {n}");
+    fn the_names_fit_the_narrowest_island_and_leave_the_update_button_free() {
+        for widths in [vec![70.0, 80.0, 120.0, 95.0], vec![160.0; 4], vec![40.0, 50.0]] {
+            let (r, k) = chips(FULL, &widths);
+            assert!(r[0].x >= SIDE - 0.01 && k <= 1.0, "{widths:?}");
+            let end = r.last().map_or(0.0, |r| r.x + r.w);
+            assert!(end <= update_place(FULL).x, "{widths:?} {end}");
+            assert!(r.windows(2).all(|two| two[1].x >= two[0].x + two[0].w));
         }
-        assert_eq!(update_place(full(560.0), 6, UPDATE_W).w, UPDATE_W);
+        assert_eq!(chips(FULL, &[40.0, 50.0]).1, 1.0, "few words keep their size");
     }
 
     #[test]
-    fn many_tabs_move_together_and_few_dont_spread() {
-        let full = RectF { x: 10.0, y: 0.0, w: 520.0, h: 260.0 };
-        let (x, step) = row(full, 14);
-        assert!(step > 28.0 && step < TAB_SIZE && x >= 10.0 + SIDE);
-        assert_eq!(row(full, 4).1, TAB_SIZE + TAB_GAP);
+    fn a_section_with_one_tab_has_no_row() {
+        let order = [PanelId::Calendar, PanelId::Notes, PanelId::Wallpapers];
+        assert_eq!(row_height(&order, PanelId::Wallpapers), 0.0);
+        assert_eq!(row_height(&order, PanelId::Notes), TAB_ROW_HEIGHT);
+    }
+
+    #[test]
+    fn the_mark_slides_between_its_names_and_never_leaves_them() {
+        let (r, _) = chips(FULL, &[40.0, 80.0]);
+        assert_eq!(mark_at(&r, 0.0), r[0]);
+        assert_eq!(mark_at(&r, 0.5).w, (r[0].w + r[1].w) / 2.0);
+        assert_eq!(mark_at(&r, 7.0), r[1], "coming from another section");
+        assert_eq!(mark_at(&r, -3.0), r[0]);
     }
 
     #[test]

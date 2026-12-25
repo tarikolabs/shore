@@ -5,6 +5,7 @@ pub mod hit;
 pub mod glide;
 pub mod hover;
 pub mod scroll;
+pub mod nav;
 pub mod painter;
 pub mod tabs;
 pub mod textbox;

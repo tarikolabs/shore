@@ -177,13 +177,13 @@ fn language_files_are_well_formed() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// Un-ignore when the translations are done: every key has a translation
-/// in every language file.
+/// This personal copy keeps Turkish whole; its own new words show in
+/// English in the other languages.
 #[test]
-fn every_key_is_translated_in_every_language() {
+fn every_key_is_translated_into_turkish() {
     let listed = listed_keys();
     let mut report = Vec::new();
-    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+    for lang in [Lang::Tr] {
         let table = super::parse(lang.file());
         let missing: Vec<&&str> = listed.iter().filter(|k| !table.contains_key(**k)).collect();
         if !missing.is_empty() {

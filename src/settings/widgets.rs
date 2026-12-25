@@ -276,9 +276,9 @@ pub fn slider(p: &mut Painter, track: RectF, frac: f32, look: Look) {
     p.circle(x, cy, dot, accent);
 }
 
-const BUTTON_H: f32 = 30.0;
+pub const BUTTON_H: f32 = 30.0;
 /// Room on each side of a button's words.
-const BUTTON_ROOM: f32 = 16.0;
+pub const BUTTON_ROOM: f32 = 16.0;
 
 /// A button at (`x`, `y`); returns where it is.
 pub fn button(p: &mut Painter, ptr: &Pointer, x: f32, y: f32, label: &str) -> RectF {
@@ -299,7 +299,7 @@ pub fn button(p: &mut Painter, ptr: &Pointer, x: f32, y: f32, label: &str) -> Re
 
 /// The colour of the user's own entries, so they stand apart from the
 /// built-in ones in the accent colour.
-pub const OWN: Rgba = Rgba(0x8A, 0x6C, 0xF0, 0xFF);
+pub const OWN: Rgba = Rgba(0x5F, 0xB3, 0xBF, 0xFF);
 
 /// A choice among many, as a chip of a grid: `name`, and under it `sub`
 /// if any; the chosen one is in the accent colour with a check mark.

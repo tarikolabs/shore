@@ -24,6 +24,7 @@ mod panels;
 mod settings;
 mod shelf;
 mod setup;
+mod start;
 mod store;
 mod support;
 mod taskbar;
@@ -46,9 +47,12 @@ use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPA
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
-use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, FindWindowW, GetMessageW, MSG, PostMessageW, TranslateMessage};
+use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, FindWindowW, GetMessageW, MB_ICONWARNING, MB_OK, MSG, MessageBoxW, PostMessageW, TranslateMessage};
 use windows::System::DispatcherQueueController;
-use windows::core::{Result, w};
+use windows::core::{PCWSTR, Result, w};
+
+/// The island window of Ada and PixelPerch, which Shore comes from.
+const OTHERS_CLASS: PCWSTR = w!("PixelPerchOverlay");
 
 fn main() {
     if let Err(e) = run() {
@@ -89,13 +93,34 @@ fn run() -> Result<()> {
         std::process::exit(setup::run(job));
     }
     let settings = args.iter().any(|a| a == "--settings");
+    // The copy used before this one, if it is another.
+    let mut before = None;
     unsafe {
-        let mutex = CreateMutexW(None, true, w!("Local\\PixelPerch.Personal.SingleInstance"))?;
+        let mutex = CreateMutexW(None, true, w!("Local\\Shore.Personal.SingleInstance"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(existing) = FindWindowW(window::overlay::CLASS_NAME, None) {
+            let Ok(existing) = FindWindowW(window::overlay::CLASS_NAME, None) else { return Ok(()) };
+            before = setup::install::file_of(existing);
+            if !setup::install::takes_over(before.as_deref(), &exe) {
                 let _ = PostMessageW(Some(existing), events::WM_APP_SHOW, WPARAM(settings as usize), LPARAM(0));
+                return Ok(());
             }
+            // An older copy, say: this one was asked for, so it takes its place.
+            if let Err(e) = setup::install::quit_running() {
+                MessageBoxW(None, &windows::core::HSTRING::from(e), w!("Shore"), MB_OK | MB_ICONWARNING);
+                return Ok(());
+            }
+        }
+
+        // Two of them would argue over Windows' taskbar and the top of the screen.
+        if FindWindowW(OTHERS_CLASS, None).is_ok() {
+            let text = windows::core::HSTRING::from(i18n::tr("Ada or PixelPerch is running. Close it first: both take the place of Windows' taskbar."));
+            MessageBoxW(None, &text, w!("Shore"), MB_OK | MB_ICONWARNING);
             return Ok(());
+        }
+
+        if !store::STORE {
+            setup::carry::start(before.or_else(autostart::read).as_deref(), &config::data_dir());
+            i18n::apply(&app::load_startup_config().0.general.language);
         }
 
         // A run that ended without restoring Windows' taskbar left a marker.

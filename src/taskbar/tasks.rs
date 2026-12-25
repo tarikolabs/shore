@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 pub const KEEP_PLACE: Duration = Duration::from_secs(5);
 
 /// Classes that never get a button: Windows' shell and our own windows.
-pub const IGNORED_CLASSES: [&str; 10] = [
+pub const IGNORED_CLASSES: [&str; 11] = [
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
     "Progman",
@@ -21,11 +21,12 @@ pub const IGNORED_CLASSES: [&str; 10] = [
     // Start, Search and Windows' other panels (Store apps' windows are
     // ApplicationFrameWindow).
     "Windows.UI.Core.CoreWindow",
-    "PixelPerchBar",
-    "PixelPerchFlyout",
-    "PixelPerchTip",
-    "PixelPerchPeek",
-    "PixelPerchOverlay",
+    "ShoreBar",
+    "ShoreFlyout",
+    "ShoreStart",
+    "ShoreTip",
+    "ShorePeek",
+    "ShoreOverlay",
 ];
 
 /// What the taskbar rules need to know about a window.

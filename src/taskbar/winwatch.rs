@@ -402,7 +402,7 @@ mod tests {
     fn live_a_parked_window_comes_back() {
         use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_VISIBLE};
         unsafe {
-            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("PixelPerch test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MAXIMIZE, 100, 100, 400, 300, None, None, None, None).unwrap();
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Shore test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MAXIMIZE, 100, 100, 400, 300, None, None, None, None).unwrap();
             let _ = ShowWindow(h, SW_MAXIMIZE);
             let _ = SetWindowPos(h, None, PARKED_AT, PARKED_AT, 160, 28, SWP_NOZORDER | SWP_NOACTIVATE);
             assert!(is_parked(h) && IsZoomed(h).as_bool(), "set up as reported");
@@ -434,7 +434,7 @@ mod tests {
         }
 
         unsafe {
-            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("PixelPerch test"), WS_OVERLAPPEDWINDOW, 100, 100, 400, 300, None, None, None, None).unwrap();
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("Shore test"), WS_OVERLAPPEDWINDOW, 100, 100, 400, 300, None, None, None, None).unwrap();
             let _ = ShowWindow(h, SW_MAXIMIZE);
             let _ = ShowWindow(h, SW_MINIMIZE);
             assert!(IsIconic(h).as_bool());

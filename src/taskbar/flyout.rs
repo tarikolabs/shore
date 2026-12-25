@@ -26,10 +26,10 @@ use crate::render::device::RenderDevice;
 use crate::render::island::IslandVisual;
 use crate::ui::painter::{Painter, TextCache, draw_on};
 
-pub const CLASS: PCWSTR = w!("PixelPerchFlyout");
+pub const CLASS: PCWSTR = w!("ShoreFlyout");
 
 /// Corner radius and the gap from the dock (DIP).
-const RADIUS: f32 = 12.0;
+const RADIUS: f32 = 8.0;
 const GAP: f32 = 8.0;
 /// A second click on the button that opened it, this soon after it
 /// closed, means "close", not "open again" (ms).
@@ -49,7 +49,7 @@ pub const MENU_ROW_H: f32 = 32.0;
 pub const MENU_HEADER_H: f32 = 26.0;
 pub const MENU_SEP_H: f32 = 9.0;
 /// The hover highlight, as on the dock.
-const HOVER_RADIUS: f32 = 8.0;
+const HOVER_RADIUS: f32 = 5.0;
 const HOVER_ALPHA: u8 = 0x24;
 
 /// What a flyout shows.
@@ -297,7 +297,7 @@ impl Flyout {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
                 CLASS,
-                w!("PixelPerch flyout"),
+                w!("Shore flyout"),
                 WS_POPUP,
                 r.left,
                 r.top,

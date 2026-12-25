@@ -179,9 +179,19 @@ fn add(dir: &Path) -> Result<()> {
     done
 }
 
+/// Whether this exe has the name the package gives an identity to. The
+/// portable zip calls it Shore.exe, which Windows won't give one.
+pub fn fits_package() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    crate::store::STORE || exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("pixelperch.exe"))
+}
+
 /// Gives the exe in `dir` its identity; it counts from its next start on.
 /// `ask`: an administrator may be asked for.
 pub fn register(dir: &Path, ask: bool) -> Outcome {
+    if !fits_package() {
+        return Outcome::Failed(crate::i18n::tr("Windows allows it only for pixelperch.exe").into());
+    }
     if crate::store::STORE || registered().iter().any(|p| is_current(p, dir)) {
         return Outcome::Done;
     }

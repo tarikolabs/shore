@@ -1,4 +1,4 @@
-//! Settings' app pickers (#27): which assistants the AI tab shows, adding
+//! Settings' app pickers (#27): what the Apps tab shows, adding
 //! the user's own, and the music player the island follows.
 
 use std::sync::Mutex;
@@ -21,6 +21,8 @@ pub enum AppsHit {
     Show(&'static str, bool),
     /// Takes the user's own assistant number `n` away.
     Remove(usize),
+    /// The user's own number `n` opened by "Start work" or not.
+    Work(usize, bool),
     Add(AiApp),
     Paste,
     /// The player to follow; "" = the one playing.
@@ -74,12 +76,63 @@ pub fn draw_assistants(p: &mut Painter, ptr: &Pointer, r: RectF, cfg: &Config, h
     }
     for (j, a) in cfg.ai.apps.iter().enumerate() {
         let chip = chip_at(r, top, LINKS.len() + j);
-        let kind = if ai::is_site(&a.target) { tr("Website") } else { tr("App") };
-        widgets::own_chip(p, ptr, chip, &a.name, Some(kind));
+        widgets::own_chip(p, ptr, chip, &a.name, Some(kind_of(a)));
         let x = RectF { x: chip.x + chip.w - 30.0, w: 26.0, ..chip };
         widgets::cross(p, ptr, x, 9.0);
         hits.push((x, AppsHit::Remove(j)));
     }
+}
+
+fn kind_of(a: &AiApp) -> &'static str {
+    if ai::is_site(&a.target) {
+        tr("Website")
+    } else if ai::is_folder(&a.target) {
+        tr("Folder")
+    } else if ai::is_document(&a.target) {
+        tr("File")
+    } else {
+        tr("App")
+    }
+}
+
+// --- What "Start work" opens ---------------------------------------------
+
+/// Why nothing can be marked, if so.
+fn no_work(cfg: &Config) -> Option<&'static str> {
+    if cfg.ai.apps.is_empty() {
+        Some(k!("Add your own first, then choose them here."))
+    } else if ai::work(&cfg.ai).is_empty() && !ai::has_room(&cfg.ai) {
+        Some(k!("The Apps tab is full: hide one to add another."))
+    } else {
+        None
+    }
+}
+
+pub fn work_height(cfg: &Config, w: f32) -> f32 {
+    TOP + if no_work(cfg).is_some() { LINE_H } else { grid_h(cfg.ai.apps.len(), w) } + BOTTOM
+}
+
+pub fn draw_work(p: &mut Painter, ptr: &Pointer, r: RectF, cfg: &Config, hits: &mut Vec<(RectF, AppsHit)>) {
+    let top = r.y + TOP;
+    if let Some(words) = no_work(cfg) {
+        return note(p, r, top, tr(words));
+    }
+    for (i, a) in cfg.ai.apps.iter().enumerate() {
+        let chip = chip_at(r, top, i);
+        widgets::chip(p, ptr, chip, &a.name, Some(kind_of(a)), a.work);
+        hits.push((chip, AppsHit::Work(i, !a.work)));
+    }
+}
+
+/// `ai.apps` with number `i` opened by "Start work" or not. Its tile needs
+/// room too, so in a full tab the first one can't be marked.
+pub fn apps_after_marking(cfg: &Config, i: usize, on: bool) -> Option<Vec<AiApp>> {
+    if on && no_work(cfg).is_some() {
+        return None;
+    }
+    let mut list = cfg.ai.apps.clone();
+    list.get_mut(i)?.work = on;
+    Some(list)
 }
 
 /// `ai.hidden` after showing or hiding `id`; the last tile shown stays.
@@ -123,12 +176,18 @@ pub fn look_again() {
     }
 }
 
+/// A made-up list of apps, for tests that draw.
+#[cfg(test)]
+pub fn pretend(list: Vec<(String, String)>) {
+    *APPS.lock().unwrap() = Some(list);
+}
+
 /// Whether the apps are still being read.
 pub fn looking() -> bool {
     LOOKING.load(Ordering::SeqCst)
 }
 
-/// The assistants on this PC not added yet; None while still looking.
+/// The apps on this PC not added yet; None while still looking.
 fn found(cfg: &Config) -> Option<Vec<AiApp>> {
     APPS.lock().ok()?.as_ref().map(|list| ai::found(list, &cfg.ai))
 }
@@ -141,11 +200,11 @@ enum Found {
 
 fn found_part(cfg: &Config) -> Found {
     if !ai::has_room(&cfg.ai) {
-        return Found::Words(k!("The AI tab is full: hide one to add another."));
+        return Found::Words(k!("The Apps tab is full: hide one to add another."));
     }
     match found(cfg) {
         None => Found::Words(k!("Looking for apps on this PC\u{2026}")),
-        Some(list) if list.is_empty() => Found::Words(k!("No AI apps found on this PC.")),
+        Some(list) if list.is_empty() => Found::Words(k!("No apps found on this PC.")),
         Some(list) => Found::Apps(list),
     }
 }
@@ -158,7 +217,7 @@ pub fn add_height(cfg: &Config, w: f32) -> f32 {
     TOP + part + GAP + LINE_H + 8.0 + BUTTON_H + BOTTOM
 }
 
-/// The assistants found on this PC, then Paste link; `said` is what the
+/// The apps found on this PC, then Paste link; `said` is what the
 /// last paste found wrong.
 pub fn draw_add(p: &mut Painter, ptr: &Pointer, r: RectF, cfg: &Config, said: Option<&str>, hits: &mut Vec<(RectF, AppsHit)>) {
     let top = r.y + TOP;
@@ -178,7 +237,7 @@ pub fn draw_add(p: &mut Painter, ptr: &Pointer, r: RectF, cfg: &Config, said: Op
         }
     }
     y += GAP;
-    note(p, r, y, tr("Or copy a website's link or a program's path, then press Paste link."));
+    note(p, r, y, tr("Or copy the link of a website, or a program, file or folder as path, then press Paste link."));
     y += LINE_H + 8.0;
     if ai::has_room(&cfg.ai) {
         let b = widgets::button(p, ptr, r.x + INSET, y, tr("Paste link"));
@@ -239,6 +298,7 @@ mod tests {
     #[test]
     fn hiding_and_showing_an_assistant_writes_the_list_once_each() {
         let mut cfg = Config::default();
+        cfg.ai.hidden.clear();
         let hidden = hidden_after(&cfg, "poe", false).expect("hidden");
         assert_eq!(hidden, vec!["poe".to_string()]);
         cfg.ai.hidden = hidden;
@@ -255,13 +315,29 @@ mod tests {
     #[test]
     fn an_assistant_is_added_once_and_only_while_there_is_room() {
         let mut cfg = Config::default();
-        let jan = AiApp { name: "Jan".into(), target: r"shell:AppsFolder\Jan.ai!App".into() };
+        cfg.ai.hidden.clear();
+        let jan = AiApp { name: "Jan".into(), target: r"shell:AppsFolder\Jan.ai!App".into(), work: false };
         let list = apps_after_adding(&cfg, jan.clone()).expect("added");
         cfg.ai.apps = list;
         assert_eq!(apps_after_adding(&cfg, jan), None, "already there");
-        cfg.ai.apps = (0..7).map(|i| AiApp { name: format!("S{i}"), target: format!("https://s{i}.example.com/") }).collect();
-        assert_eq!(apps_after_adding(&cfg, AiApp { name: "X".into(), target: "https://x.example.com/".into() }), None, "full");
-        assert_eq!(apps_after_adding(&Config::default(), AiApp { name: "X".into(), target: "cmd /c x".into() }), None, "not openable");
+        cfg.ai.apps = (0..7).map(|i| AiApp { name: format!("S{i}"), target: format!("https://s{i}.example.com/"), work: false }).collect();
+        assert_eq!(apps_after_adding(&cfg, AiApp { name: "X".into(), target: "https://x.example.com/".into(), work: false }), None, "full");
+        assert_eq!(apps_after_adding(&Config::default(), AiApp { name: "X".into(), target: "cmd /c x".into(), work: false }), None, "not openable");
+    }
+
+    #[test]
+    fn start_work_is_marked_one_by_one_and_needs_room_for_its_tile() {
+        let site = |i: usize| AiApp { name: format!("S{i}"), target: format!("https://s{i}.example.com/"), work: false };
+        let mut cfg = Config::default();
+        assert!(no_work(&cfg).is_some(), "nothing to choose from yet");
+        cfg.ai.apps = (0..2).map(site).collect();
+        cfg.ai.apps = apps_after_marking(&cfg, 1, true).expect("marked");
+        assert_eq!(ai::work(&cfg.ai), ["https://s1.example.com/"]);
+        cfg.ai.apps = apps_after_marking(&cfg, 1, false).expect("taken back");
+        assert!(ai::work(&cfg.ai).is_empty());
+        assert_eq!(apps_after_marking(&cfg, 9, true), None);
+        cfg.ai.apps = (0..ai::MAX_TILES).map(site).collect();
+        assert_eq!(apps_after_marking(&cfg, 0, true), None, "full");
     }
 
     #[test]
@@ -273,7 +349,7 @@ mod tests {
         }
         let mut cfg = Config::default();
         let before = assistants_height(&cfg, r.w);
-        cfg.ai.apps = (0..4).map(|i| AiApp { name: format!("S{i}"), target: format!("https://s{i}.example.com/") }).collect();
+        cfg.ai.apps = (0..4).map(|i| AiApp { name: format!("S{i}"), target: format!("https://s{i}.example.com/"), work: false }).collect();
         assert!(assistants_height(&cfg, r.w) > before);
     }
 }

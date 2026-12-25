@@ -3,6 +3,7 @@
 //! out, and only when it is picked.
 
 pub mod calc;
+pub mod convert;
 pub mod index;
 pub mod pages;
 pub mod panel;
@@ -12,6 +13,7 @@ pub mod shell;
 use std::collections::HashMap;
 
 use crate::i18n::{Lang, tr, trf};
+use crate::panels::PanelId;
 use pages::PAGES;
 
 /// An app from Windows' Applications folder.
@@ -33,6 +35,8 @@ pub enum Target {
     Web(String),
     /// The answer to a typed sum, to copy.
     Answer(String),
+    /// A tab of the island.
+    Tab(PanelId),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +53,7 @@ impl Found {
     /// The name as shown: a settings page's in the current language.
     pub fn shown_name(&self) -> &str {
         match self.target {
-            Target::Page(_) => tr(&self.name),
+            Target::Page(_) | Target::Tab(_) => tr(&self.name),
             _ => &self.name,
         }
     }
@@ -78,14 +82,34 @@ pub enum News {
 /// Most results kept.
 const MOST: usize = 14;
 /// Where a file stands against an app that matches as well.
+const TAB_AFTER: u32 = 1;
 const PAGE_AFTER: u32 = 2;
 const FILE_AFTER: u32 = 4;
 /// Files of one name shown at most.
 const SAME_NAME: usize = 2;
 
+/// `s` in small letters, with Turkish ones as their plain neighbours: many
+/// type "isik" for "Işık", and Windows' own small letters don't know İ and ı.
+pub fn fold(s: &str) -> String {
+    let plain = |c| match c {
+        'ı' => 'i',
+        'ş' => 's',
+        'ç' => 'c',
+        'ğ' => 'g',
+        'ö' => 'o',
+        'ü' => 'u',
+        'â' => 'a',
+        'î' => 'i',
+        'û' => 'u',
+        c => c,
+    };
+    // İ becomes an i and a dot of its own.
+    s.chars().flat_map(char::to_lowercase).filter(|c| *c != '\u{307}').map(plain).collect()
+}
+
 /// How well `name` answers `query`, lower being better; `None`: not at all.
 pub fn score(name: &str, query: &str) -> Option<u32> {
-    let (name, query) = (name.to_lowercase(), query.trim().to_lowercase());
+    let (name, query) = (fold(name), fold(query.trim()));
     if query.is_empty() {
         return None;
     }
@@ -130,7 +154,8 @@ fn local_page(lang: Lang, query: &str) -> Option<&'static str> {
     }
     let mut q = query.trim().to_lowercase();
     if lang == Lang::Tr {
-        q = q.replace("i\u{307}", "i");
+        // Typed with and without the marks.
+        q = fold(&q);
     }
     match (lang, q.as_str()) {
         (Lang::ZhCn, "卸载软件") => Some("Installed apps"),
@@ -223,14 +248,14 @@ fn local_page(lang: Lang, query: &str) -> Option<&'static str> {
         (Lang::De, "energiesparmodus") => Some("Power and battery"),
         (Lang::De, "schriftgröße") => Some("Text size"),
         (Lang::De, "zeitzone") => Some("Date and time"),
-        (Lang::Tr, "program kaldır") => Some("Installed apps"),
-        (Lang::Tr, "ekran çözünürlüğü") => Some("Display"),
+        (Lang::Tr, "program kaldir") => Some("Installed apps"),
+        (Lang::Tr, "ekran cozunurlugu") => Some("Display"),
         (Lang::Tr, "koyu mod") => Some("Colors"),
-        (Lang::Tr, "duvar kağıdı") => Some("Background"),
-        (Lang::Tr, "ses çıkışı") => Some("Sound"),
-        (Lang::Tr, "kablosuz ağ") => Some("Wi-Fi"),
+        (Lang::Tr, "duvar kagidi") => Some("Background"),
+        (Lang::Tr, "ses cikisi") => Some("Sound"),
+        (Lang::Tr, "kablosuz ag") => Some("Wi-Fi"),
         (Lang::Tr, "pil tasarrufu") => Some("Power and battery"),
-        (Lang::Tr, "yazı boyutu") => Some("Text size"),
+        (Lang::Tr, "yazi boyutu") => Some("Text size"),
         (Lang::Tr, "saat dilimi") => Some("Date and time"),
         (Lang::He, "הסרת תוכנה") => Some("Installed apps"),
         (Lang::He, "רזולוציה") => Some("Display"),
@@ -248,10 +273,20 @@ fn local_page(lang: Lang, query: &str) -> Option<&'static str> {
 /// The results for `query`, the best first. `files` are paths that already
 /// match, the newest first.
 pub fn rank(apps: &[AppItem], files: &[String], query: &str) -> Vec<Found> {
-    rank_in(apps, files, query, crate::i18n::current())
+    rank_with(apps, &[], files, query)
 }
 
+/// The same, with the island's `tabs` among them.
+pub fn rank_with(apps: &[AppItem], tabs: &[PanelId], files: &[String], query: &str) -> Vec<Found> {
+    rank_all(apps, tabs, files, query, crate::i18n::current())
+}
+
+#[cfg(test)]
 fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<Found> {
+    rank_all(apps, &[], files, query, lang)
+}
+
+fn rank_all(apps: &[AppItem], tabs: &[PanelId], files: &[String], query: &str, lang: Lang) -> Vec<Found> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
@@ -260,6 +295,10 @@ fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<F
         let s = score(&a.name, query)?;
         Some((s, Found { name: a.name.clone(), detail: k!("App").into(), target: Target::App(a.id.clone()) }))
     });
+    let of_tabs = tabs.iter().filter_map(|t| {
+        let s = score(tr(t.title()), query).into_iter().chain(score(t.title(), query)).min()?;
+        Some((s + TAB_AFTER, Found { name: t.title().into(), detail: k!("In Shore").into(), target: Target::Tab(*t) }))
+    });
     let local = local_page(lang, query);
     let of_pages = PAGES.iter().filter_map(|p| {
         // What it is also called counts a little less than its name.
@@ -267,7 +306,10 @@ fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<F
         let named = score(tr(p.name), query).into_iter().chain(score(p.name, query)).min();
         let alias = if local == Some(p.name) { Some(5) } else { None };
         let s = named.into_iter().chain(alias).min()
-            .or_else(|| p.also.split(',').filter_map(|w| score(w, query)).min().map(|s| s + 5))?;
+            .or_else(|| {
+                let more = if lang == Lang::Tr { pages::in_turkish(p.name) } else { "" };
+                p.also.split(',').chain(more.split(',')).filter_map(|w| score(w, query)).min().map(|s| s + 5)
+            })?;
         Some((s + PAGE_AFTER, Found { name: p.name.into(), detail: k!("Settings").into(), target: Target::Page(p.address) }))
     });
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -279,11 +321,17 @@ fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<F
         let s = score(name, query).unwrap_or(40).max(10);
         (*times <= SAME_NAME).then(|| (s + FILE_AFTER, Found { name: name.into(), detail: short_folder(dir), target: Target::File(path.clone()) }))
     });
-    let mut all: Vec<(u32, Found)> = of_apps.chain(of_pages).chain(of_files).collect();
+    let mut all: Vec<(u32, Found)> = of_apps.chain(of_tabs).chain(of_pages).chain(of_files).collect();
     // Equals keep their order (files: the newest first).
     all.sort_by_key(|(s, _)| *s);
     let web = Found { name: trf("Search the web for “{}”", &[&query]), detail: String::new(), target: Target::Web(query.into()) };
-    let answer = calc::eval(query).map(|v| Found { name: format!("= {}", calc::shown(v)), detail: k!("Copy").into(), target: Target::Answer(calc::shown(v)) });
+    let sum = || {
+        let v = calc::shown(calc::eval(&convert::plain_numbers(query, lang))?);
+        Some(convert::Answer { shown: format!("= {}", convert::local(&v, lang, true)), copy: convert::local(&v, lang, false), note: String::new() })
+    };
+    let answer = convert::ask(query, crate::widgets::turkey::kept().as_ref(), lang)
+        .or_else(sum)
+        .map(|a| Found { name: a.shown, detail: if a.note.is_empty() { k!("Copy").into() } else { a.note }, target: Target::Answer(a.copy) });
     answer.into_iter().chain(all.into_iter().map(|(_, f)| f).take(MOST)).chain([web]).collect()
 }
 
@@ -314,9 +362,46 @@ mod tests {
     }
 
     #[test]
+    fn sums_are_read_and_answered_as_turks_write_them() {
+        let first = |q| rank_in(&[], &[], q, Lang::Tr).remove(0);
+        let f = first("1.250,50*2");
+        assert_eq!((f.name.as_str(), &f.target), ("= 2.501", &Target::Answer("2501".into())));
+        assert_eq!(first("10/4").name, "= 2,5");
+        assert_eq!(first("10 inç cm").name, "= 25,4 cm");
+        assert_eq!(rank_in(&[], &[], "10/4", Lang::En)[0].name, "= 2.5");
+        assert!(rank_in(&[], &[], "22.12.2026", Lang::Tr).iter().all(|f| !matches!(f.target, Target::Answer(_))), "a date");
+    }
+
+    #[test]
+    fn the_islands_tabs_are_found_after_an_app_of_that_name() {
+        let r = rank_with(&[app("Notes")], &[PanelId::Notes, PanelId::Tools], &[], "notes");
+        assert_eq!((&r[0].target, &r[1].target), (&Target::App("id-Notes".into()), &Target::Tab(PanelId::Notes)));
+        assert!(!r.iter().any(|f| f.target == Target::Tab(PanelId::Tools)));
+    }
+
+    #[test]
+    fn turkish_words_for_a_settings_page_work_without_their_marks() {
+        let page = |q| rank_in(&[], &[], q, Lang::Tr)[0].target.clone();
+        assert_eq!(page("yazıcı"), Target::Page("ms-settings:printers"));
+        assert_eq!(page("sifre"), Target::Page("ms-settings:signinoptions"));
+        assert_eq!(page("DUVAR KAGIDI"), Target::Page("ms-settings:personalization-background"));
+        assert_eq!(page("parlaklık"), Target::Page("ms-settings:display"));
+    }
+
+    #[test]
     fn letters_beyond_english_match_too() {
         assert_eq!(score("Éditeur", "éd"), Some(10));
         assert_eq!(score("ক্যালকুলেটর", "ক্যাল"), Some(10));
+    }
+
+    #[test]
+    fn turkish_letters_are_found_with_and_without_their_marks() {
+        for q in ["isik", "ışık", "IŞIK", "İŞIK", "Işık"] {
+            assert_eq!(score("Işık Ayarı", q), Some(10), "{q}");
+        }
+        assert_eq!(score("Hesap Özeti", "ozet"), Some(20));
+        assert_eq!(score("Cagri", "çağrı"), Some(0));
+        assert_eq!(fold("ĞÜŞİÖÇ ğüşıöç İ"), "gusioc gusioc i");
     }
 
     #[test]

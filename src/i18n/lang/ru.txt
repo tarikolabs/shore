@@ -1,10 +1,10 @@
-# PixelPerch translations: Русский (Russian) (ru)
+# Shore translations: Русский (Russian) (ru)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
 # or write {0}, {1}... to put the values in another order.
 # Lines starting with # are comments. Text with no line here shows in English.
-# Don't translate PixelPerch, Windows, or names of other products.
+# Don't translate Shore, Windows, or names of other products.
 +{} background	+{} в фоне
 +{} more	еще +{}
 0 min	0 мин
@@ -12,7 +12,6 @@
 7 days	7 дней
 A note before events	Напоминание перед событиями
 A thin strip at the end of the dock	Тонкая полоса в конце дока
-AI	ИИ
 About this PC	О системе
 Accent colour	Цвет акцента
 Accessibility	Специальные возможности
@@ -26,7 +25,6 @@ Allow it in Windows Settings › Privacy & security › Notifications	Разре
 Alt+Space	Alt+Пробел
 Always	Всегда
 Animation speed	Скорость анимации
-Anime	Аниме
 App	Приложение
 Appearance	Внешний вид
 Apps listed in the Task Manager tab	Приложения на вкладке «Диспетчер задач»
@@ -87,7 +85,6 @@ Closing…	Закрытие…
 Cloudy	Облачно
 Color filters	Цветовые фильтры
 Colors	Цвета
-Colours of the island	Цвета острова
 Connect	Подключиться
 Connected	Подключено
 Connected, secured	Подключено, защищено
@@ -163,7 +160,6 @@ Gap from top	Отступ сверху
 General	Общие
 Get LibreOffice	Скачать LibreOffice
 Getting today's pictures…	Загрузка изображений дня…
-Ghibli	Ghibli
 GitHub couldn't be asked	Не удалось связаться с GitHub
 Glass	Стекло
 Google Calendar, Outlook or Todoist, by their secret link	Google Календарь, Outlook или Todoist по секретной ссылке
@@ -229,7 +225,6 @@ Live captions	Динамические субтитры
 Loading controls…	Загрузка элементов управления…
 Location	Расположение
 Lock screen	Экран блокировки
-Look for updates	Искать обновления
 Looking outside…	Смотрим в окно…
 Looking…	Поиск…
 Looking… Windows may ask for your location first	Поиск… Windows может сначала запросить ваше расположение
@@ -247,7 +242,6 @@ Microphone is muted	Микрофон выключен
 Microphone mute	Отключение микрофона
 Microphone on the dock	Микрофон в доке
 Minimal	Минимализм
-Mirror Windows notifications in the island	Дублировать уведомления Windows на острове
 Mobile hotspot	Мобильный хот-спот
 Mobile hotspot isn't available on this connection	Мобильный хот-спот недоступен для этого подключения
 Mono audio	Монозвук
@@ -263,7 +257,6 @@ Move	Переместить
 Multitasking	Многозадачность
 Music	Музыка
 Muted	Без звука
-Muted apps	Заглушенные приложения
 NET	СЕТЬ
 Narrator	Экранный диктор
 Nature	Природа
@@ -272,7 +265,6 @@ Needs Office or LibreOffice (free)	Нужен Office или LibreOffice (бес�
 Needs a password: opening Windows' Wi-Fi list	Нужен пароль: открываем список Wi-Fi Windows
 Network and internet	Сеть и Интернет
 New note	Новая заметка
-New notifications drop down from the island	Новые уведомления выпадают из острова
 New notifications from your apps show up here	Здесь появляются новые уведомления от приложений
 New wallpaper every day	Новые обои каждый день
 Next to the original, which is unchanged	Рядом с оригиналом, который не изменяется
@@ -315,8 +307,6 @@ Notifications aren't set up: {}. You can do it later in the Notifications tab.	�
 Notifications couldn't be set up: {}	Не удалось настроить уведомления: {}
 Notifications in the island	Уведомления на острове
 Notifications need your permission	Для уведомлений нужно ваше разрешение
-Notifications: not set up yet: see the Notifications tab	Уведомления: еще не настроены, см. вкладку «Уведомления»
-Notifications: set up	Уведомления: настроены
 Ocean	Океан
 Of the words in the island, the dock and Settings	Текста на острове, в доке и в параметрах
 Off	Откл.
@@ -325,18 +315,17 @@ Office couldn't be started	Не удалось запустить Office
 Office couldn't convert that file	Office не удалось преобразовать этот файл
 Office took too long	Office слишком долго не отвечал
 On	Вкл.
-On GitHub, every 10 minutes; they are installed when you say so	На GitHub, каждые 10 минут; устанавливаются по вашей команде
 On the island, 10 minutes before each one starts	На острове, за 10 минут до начала каждого
 On the left, under “Settings for my calendars”, pick a calendar.	Слева в разделе «Настройки моих календарей» выберите календарь.
 One moment	Минутку
 Only icons on the buttons	Только значки на кнопках
-Only read: PixelPerch never changes your calendar.	Только чтение: PixelPerch никогда не изменяет ваш календарь.
+Only read: Shore never changes your calendar.	Только чтение: Shore никогда не изменяет ваш календарь.
 Only that screen's	Только этого экрана
 Opacity	Непрозрачность
 Open	Открыть
 Open Google Calendar's settings with the button below.	Откройте настройки Google Календаря кнопкой ниже.
 Open Outlook's shared calendar settings with the button below.	Откройте параметры общих календарей Outlook кнопкой ниже.
-Open PixelPerch when you sign in	Открывать PixelPerch при входе в систему
+Open Shore when you sign in	Открывать Shore при входе в систему
 Open Todoist's integration settings with the button below.	Откройте настройки интеграций Todoist кнопкой ниже.
 Open after hovering	Открывать после наведения
 Open config file	Открыть файл конфигурации
@@ -345,7 +334,6 @@ Open data folder	Открыть папку данных
 Open height	Высота в открытом виде
 Open width	Ширина в открытом виде
 Open {}	Открыть {}
-Opens Windows' search	Открывает поиск Windows
 Opens the Search tab from any app	Открывает вкладку «Поиск» из любого приложения
 Over maximised windows	Над развернутыми окнами
 PC screen only	Только экран компьютера
@@ -356,20 +344,19 @@ Paste on click	Вставлять по щелчку
 Pause notch	Приостановить вырез
 Paused	Пауза
 Permission wasn't given	Разрешение не получено
-Photos	Фотографии
 Pick an area or a window, from any app	Выберите область или окно в любом приложении
 Pin to taskbar	Закрепить на панели задач
 Pinned items are always kept	Закрепленные элементы сохраняются всегда
-PixelPerch Settings	Параметры PixelPerch
-PixelPerch Setup	Установка PixelPerch
-PixelPerch is removed	PixelPerch удален
-PixelPerch is running	PixelPerch запущен
-PixelPerch is still in use: {}	PixelPerch все еще используется: {}
-PixelPerch is still running and couldn't be closed: {}	PixelPerch все еще работает, и его не удалось закрыть: {}
-PixelPerch isn't in that folder any more	PixelPerch больше нет в этой папке
-PixelPerch needs Windows 11.	Для PixelPerch нужна Windows 11.
-PixelPerch's controls on the island, or Windows' quick settings	Элементы управления PixelPerch на острове или быстрые параметры Windows
-PixelPerch's own dock	Собственный док PixelPerch
+Shore Settings	Параметры Shore
+Shore Setup	Установка Shore
+Shore is removed	Shore удален
+Shore is running	Shore запущен
+Shore is still in use: {}	Shore все еще используется: {}
+Shore is still running and couldn't be closed: {}	Shore все еще работает, и его не удалось закрыть: {}
+Shore isn't in that folder any more	Shore больше нет в этой папке
+Shore needs Windows 11.	Для Shore нужна Windows 11.
+Shore's controls on the island, or Windows' quick settings	Элементы управления Shore на острове или быстрые параметры Windows
+Shore's own dock	Собственный док Shore
 Popup time	Время показа окон
 Popups	Всплывающие окна
 Power and battery	Питание и батарея
@@ -390,8 +377,8 @@ Recovery	Восстановление
 Reminder	Напоминание
 Remote Desktop	Удаленный рабочий стол
 Remove	Удалить
-Remove PixelPerch	Удалить PixelPerch
-Remove PixelPerch from this PC?	Удалить PixelPerch с этого компьютера?
+Remove Shore	Удалить Shore
+Remove Shore from this PC?	Удалить Shore с этого компьютера?
 Removing. Windows may ask for your permission…	Удаление. Windows может запросить разрешение…
 Rest the pointer on the island at the top of the screen to open it. It starts with Windows; that and everything else is in its Settings.	Наведите указатель на остров вверху экрана, чтобы открыть его. Он запускается вместе с Windows; это и все остальное настраивается в его параметрах.
 Restart	Перезапустить
@@ -426,7 +413,6 @@ Show desktop	Показать рабочий стол
 Show hidden icons	Показать скрытые значки
 Show it	Показать
 Show notch	Показать вырез
-Show notifications	Показывать уведомления
 Show tray icon	Показывать значок в трее
 Showers	Ливни
 Shows when it's muted or in use; a click opens its settings	Виден, когда микрофон отключён или занят. Щелчок открывает параметры микрофона
@@ -446,7 +432,6 @@ Start	Пуск
 Start settings	Параметры меню «Пуск»
 Start with Windows	Запускать вместе с Windows
 Startup apps	Автозагрузка
-Startup, updates and where the island shows	Запуск, обновления и где показывается остров
 Sticky keys	Залипание клавиш
 Sticky keys aren't available	Залипание клавиш недоступно
 Stopped; the rest wasn't converted	Остановлено; остальное не преобразовано
@@ -479,7 +464,6 @@ That time is over	Это время уже прошло
 The dock sits in the middle of this edge	Док располагается посередине этого края
 The last ones show here	Здесь появятся последние снимки экрана
 The link didn't answer: check the internet connection, or copy it again.	Ссылка не отвечает: проверьте подключение к Интернету или скопируйте ее снова.
-The notch already shows the time when nothing is playing	Вырез и так показывает время, когда ничего не играет
 The picture service didn't answer	Сервис изображений не ответил
 The shelf is full	Полка заполнена
 The update couldn't be put in place. Nothing has changed.	Не удалось установить обновление. Ничего не изменилось.
@@ -487,7 +471,6 @@ The update is being fetched again	Обновление загружается п
 The weather service didn't answer	Сервис погоды не ответил
 The window couldn't be opened.	Не удалось открыть окно.
 Theme	Тема
-Theme, shape and size of the island	Тема, форма и размер острова
 Themes	Темы
 Themes without an accent of their own use it, and follow when it changes	Темы без собственного акцента используют его и следуют за ним при смене
 Then go to another folder or app and drag them out again	Затем перейдите в другую папку или приложение и перетащите их туда
@@ -495,14 +478,13 @@ There is no room for the pictures	Недостаточно места для и�
 There is no room to work in	Не удалось создать временную папку
 There is no update	Обновлений нет
 There is no wallpaper of your own to go back to	Нет ваших собственных обоев, чтобы вернуться к ним
-These never pop up	Уведомления этих приложений не всплывают на острове
 Thin line	Тонкая линия
 Thin line thickness	Толщина тонкой линии
 This file can't be made into that format	Этот файл нельзя преобразовать в этот формат
 This file can't be read: {}	Не удается прочитать этот файл: {}
 This file couldn't be converted	Не удалось преобразовать этот файл
 This file isn't whole ({} names)	Файл поврежден (имен: {})
-This is PixelPerch {}	Это PixelPerch {}
+This is Shore {}	Это Shore {}
 This is the newest	Это последняя версия
 This needs Microsoft Office or LibreOffice	Для этого нужен Microsoft Office или LibreOffice
 Thunderstorm	Гроза
@@ -535,12 +517,10 @@ Unread badges	Значки непрочитанного
 Until {}	До {}
 Untitled window	Окно без названия
 Up to 8 calendars can be followed.	Можно подписаться не более чем на 8 календарей.
-Update	Обновить
 Update ready	Обновление готово
 Updated	Обновлено
-Updates	Обновления
 Updates come from the Microsoft Store	Обновления приходят из Microsoft Store
-Use PixelPerch's taskbar	Использовать панель задач PixelPerch
+Use Shore's taskbar	Использовать панель задач Shore
 VPN	VPN
 Version {}	Версия {}
 Violet	Фиалка
@@ -552,11 +532,10 @@ Wallpaper	Обои
 Wallpapers	Обои
 Weather	Погода
 What drops down from the island	Что выпадает из острова
-What the closed island shows	Что показывает закрытый остров
 What you copy, kept for later	Скопированное, сохраненное на потом
 Whatever you start shows up here	Здесь появится все, что вы запустите
 When nothing is playing	Когда ничего не играет
-Where PixelPerch goes	Куда установить PixelPerch
+Where Shore goes	Куда установить Shore
 Where things are kept, and the version	Где хранятся данные, и версия
 Which monitor shows the island	На каком мониторе показывать остров
 Which tabs the open island has, and their keys	Какие вкладки есть у открытого острова и их клавиши
@@ -569,7 +548,7 @@ Windows Security	Безопасность Windows
 Windows Update	Центр обновления Windows
 Windows accent colour	Акцентный цвет Windows
 Windows asks for your permission once	Windows запросит разрешение один раз
-Windows asks once; PixelPerch then restarts	Windows спросит один раз, затем PixelPerch перезапустится
+Windows asks once; Shore then restarts	Windows спросит один раз, затем Shore перезапустится
 Windows behind don't show through; music colours still do	Окна позади не просвечивают, а цвета музыки — да
 Windows can't read that picture	Windows не удается прочитать это изображение
 Windows couldn't join {}	Windows не удалось подключиться к {}
@@ -583,7 +562,6 @@ Windows didn't turn {} on	Не удалось включить: {}
 Windows has no support for this file's format	Windows не поддерживает формат этого файла
 Windows hasn't found your Bluetooth devices. If its own Bluetooth page keeps searching too, Windows can look for the problem.	Windows не нашла ваши устройства Bluetooth. Если ее собственная страница Bluetooth тоже продолжает поиск, Windows может найти проблему.
 Windows kept {} on	Не удалось выключить: {}
-Windows notifications in the island	Уведомления Windows на острове
 Windows refused the change	Windows отклонила изменение
 Windows refused the change ({})	Windows отклонила изменение ({})
 Windows' folder wasn't found	Папка Windows не найдена
@@ -683,29 +661,17 @@ Their copies stay out of the history	Содержимое, скопирован�
 None. Use the button on a clipboard item to skip its app.	Нет. Чтобы исключить приложение, нажмите кнопку у скопированного из него элемента буфера обмена.
 Ready to paste; each one is saved in your Screenshots folder too	Готовы для вставки; каждый также сохраняется в папке «Снимки экрана»
 Without it, right-click the island for Settings and Quit	Без него щёлкните остров правой кнопкой для настроек и выхода
-AI apps on this PC, a website, or any program	ИИ-приложения на этом ПК, сайт или любая программа
 Add a task, e.g. Pay rent friday	Добавьте задачу, например: Оплатить аренду 18:00
 Add your own	Добавить свои
 Apps show up here once they play something.	Приложения появятся здесь, когда что-то воспроизведут.
-Assistants	Ассистенты
 Automatic	Автоматически
-Click one to show or hide it in the AI tab	Нажмите на ассистента, чтобы показать или скрыть его на вкладке ИИ
 Click to add	Нажмите, чтобы добавить
-It is in the AI tab already.	Этот ассистент уже на вкладке ИИ.
 Looking for apps on this PC…	Поиск приложений на этом ПК…
-No AI apps found on this PC.	ИИ-приложения на этом ПК не найдены.
 Nothing to do	Задач нет
-Or copy a website's link or a program's path, then press Paste link.	Или скопируйте ссылку на сайт или путь к программе и нажмите «Вставить ссылку».
 Player to follow	Предпочитаемый плеер
-The AI tab is full: hide one to add another.	Вкладка ИИ заполнена. Чтобы добавить ассистента, скройте другого.
-The clipboard has no link or program path.	В буфере обмена нет ссылки или пути к программе.
 The one playing	Активный плеер
 Website	Сайт
 When several apps have music, the island shows this one	Если музыку воспроизводят несколько приложений, на острове виден выбранный плеер
-Which assistants the AI tab shows	Какие ассистенты показывает вкладка ИИ
-Pop up when Windows' banners are off	Показывать уведомления и без баннеров Windows
-Turn off an app's banners in Windows to see it only here	Отключите баннеры приложения в Windows, чтобы видеть уведомления только на острове
-Support PixelPerch	Поддержать PixelPerch
 Start on the dock	«Пуск» на доке
 Off: the Windows key still opens Start	Выкл.: клавиша Windows по-прежнему открывает «Пуск»
 Todo	Задачи

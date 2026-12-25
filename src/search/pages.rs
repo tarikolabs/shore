@@ -12,6 +12,49 @@ const fn page(name: &'static str, also: &'static str, address: &'static str) -> 
     Page { name, also, address }
 }
 
+/// What people in Turkey also call a page, with commas between.
+pub fn in_turkish(name: &str) -> &'static str {
+    match name {
+        "Settings" => "denetim masası,kontrol paneli",
+        "Display" => "parlaklık,çözünürlük,monitör,ikinci ekran,ölçek",
+        "Night light" => "göz yorgunluğu,mavi ışık",
+        "Sound" => "hoparlör,kulaklık,ses yok",
+        "Microphone" => "ses kaydı",
+        "Notifications" => "rahatsız etme,uyarılar",
+        "Power and battery" => "uyku,güç,pil,şarj",
+        "Storage" => "disk alanı,yer aç,temizle",
+        "Remote Desktop" => "uzak bağlantı",
+        "About this PC" => "bilgisayar adı,sistem özellikleri,işlemci,bellek",
+        "Bluetooth and devices" => "cihaz ekle,eşleştir",
+        "Printers and scanners" => "yazıcı,tarayıcı ekle,yazdırma",
+        "Mouse" => "fare hızı,imleç",
+        "Typing" => "klavye",
+        "Camera" => "web kamerası",
+        "Network and internet" => "ağ,internet,ethernet,ip adresi",
+        "Wi-Fi" => "kablosuz,wifi şifresi",
+        "Mobile hotspot" => "internet paylaşımı",
+        "Background" => "masaüstü resmi",
+        "Colors" => "karanlık mod,koyu tema,renk",
+        "Lock screen" => "ekran koruyucu",
+        "Installed apps" => "program ekle kaldır,uygulama sil,kaldır",
+        "Default apps" => "varsayılan tarayıcı,varsayılan program",
+        "Startup apps" => "açılışta çalışan,başlangıç programları",
+        "Your info" => "hesap,profil resmi",
+        "Sign-in options" => "şifre,parola,parmak izi,yüz tanıma",
+        "Date and time" => "saat ayarı,takvim ayarı",
+        "Language and region" => "dil,klavye dili,türkçe klavye,bölge",
+        "Text size" => "yazıları büyüt",
+        "Magnifier" => "büyüteç,yakınlaştır",
+        "Privacy and security" => "izinler,gizlilik",
+        "Windows Security" => "virüs,güvenlik duvarı",
+        "Windows Update" => "güncelleme,windows güncelle",
+        "Recovery" => "sıfırla,format,fabrika ayarları",
+        "Troubleshoot" => "sorun gider,arıza",
+        "Activation" => "ürün anahtarı,lisans",
+        _ => "",
+    }
+}
+
 pub const PAGES: &[Page] = &[
     page(k!("Settings"), "windows settings,control panel", "ms-settings:"),
     page(k!("Display"), "screen,resolution,scale,monitor", "ms-settings:display"),
@@ -68,6 +111,15 @@ pub const PAGES: &[Page] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_turkish_words_belong_to_pages_that_exist() {
+        let src = include_str!("pages.rs");
+        let body = &src[src.find("fn in_turkish").unwrap()..src.find("pub const PAGES").unwrap()];
+        for l in body.lines().filter_map(|l| l.trim().strip_prefix('"')?.split_once("\" =>")) {
+            assert!(PAGES.iter().any(|p| p.name == l.0), "{}", l.0);
+        }
+    }
 
     #[test]
     fn every_page_has_a_name_and_an_address_of_its_own() {

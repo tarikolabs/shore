@@ -128,6 +128,21 @@ pub fn draw_on<F: FnOnce(&mut Painter)>(
     }
 }
 
+/// The roundest anything drawn gets (DIP).
+const ROUNDEST: f32 = 10.0;
+
+/// The corners a shape `w` by `h` really gets when `asked` for some: never a
+/// full half circle, except on switches, dots and thin bars.
+pub fn corner(w: f32, h: f32, asked: f32) -> f32 {
+    const SMALL: f32 = 22.0;
+    const PER_HEIGHT: f32 = 0.3;
+    let (short, long) = (w.min(h), w.max(h));
+    if asked <= 4.0 || (short <= SMALL && long <= 2.1 * short) {
+        return asked;
+    }
+    asked.min((short * PER_HEIGHT).clamp(4.0, ROUNDEST))
+}
+
 impl Painter<'_> {
     /// From here on, keeps the shapes that are drawn (see `take_shapes`).
     pub fn keep_shapes(&mut self) {
@@ -142,6 +157,7 @@ impl Painter<'_> {
     /// Says where the light under the pointer goes for something that is not
     /// drawn as a filled shape of its own. Draws nothing.
     pub fn light_as(&mut self, rect: RectF, radius: f32) {
+        let radius = corner(rect.w, rect.h, radius);
         self.note(Shape { rect, radius, meant: true });
     }
 
@@ -205,7 +221,14 @@ impl Painter<'_> {
         }
     }
 
+    /// A filled shape with soft corners (see `corner`).
     pub fn round_rect(&mut self, r: RectF, radius: f32, c: Rgba) {
+        self.glass(r, corner(r.w, r.h, radius), c);
+    }
+
+    /// The same with exactly the corners asked for: where a piece of glass is
+    /// drawn and not cut.
+    pub fn glass(&mut self, r: RectF, radius: f32, c: Rgba) {
         self.note(Shape { rect: r, radius, meant: false });
         self.set(c);
         let rr = D2D1_ROUNDED_RECT { rect: d2d_rect(r), radiusX: radius, radiusY: radius };
@@ -214,6 +237,7 @@ impl Painter<'_> {
 
     /// The outline of a rounded rectangle, `width` thick, just inside `r`.
     pub fn round_rect_stroke(&mut self, r: RectF, radius: f32, width: f32, c: Rgba) {
+        let radius = corner(r.w, r.h, radius);
         self.set(c);
         let half = width / 2.0;
         let rr = D2D1_ROUNDED_RECT { rect: d2d_rect(r.inset(half)), radiusX: (radius - half).max(0.0), radiusY: (radius - half).max(0.0) };
@@ -223,6 +247,7 @@ impl Painter<'_> {
     /// A rounded rectangle lit from above: `c` at `alpha` at the top fading
     /// to clear at the bottom, as light on glass.
     pub fn sheen(&mut self, r: RectF, radius: f32, c: Rgba, alpha: u8) {
+        let radius = corner(r.w, r.h, radius);
         let Some(brush) = self.gradient(c, alpha, Vector2 { x: r.x, y: r.y }, Vector2 { x: r.x, y: r.y + r.h }) else { return };
         let rr = D2D1_ROUNDED_RECT { rect: d2d_rect(r), radiusX: radius, radiusY: radius };
         unsafe { self.ctx.FillRoundedRectangle(&rr, &brush) }
@@ -265,6 +290,29 @@ impl Painter<'_> {
                 Err(_) => 0.0,
             }
         }
+    }
+
+    /// `text`, in letters a little smaller where it wouldn't fit otherwise.
+    pub fn text_fit(&mut self, s: &str, r: RectF, st: &TextStyle) {
+        const LEAST: f32 = 0.78;
+        let w = self.text_width(s, st);
+        let k = if w > r.w && w > 0.0 { (r.w / w * 0.99).max(LEAST) } else { 1.0 };
+        // Halves of a DIP: every size is a format that is kept.
+        let size = if k < 1.0 { (st.size * k * 2.0).floor() / 2.0 } else { st.size };
+        self.text(s, r, &TextStyle { size, ..*st });
+    }
+
+    /// Wrapped text from the top of `r` down, as many whole lines as fit.
+    pub fn text_top(&mut self, s: &str, r: RectF, st: &TextStyle) {
+        let Some(l) = self.lines(s, r.w, st) else { return };
+        let mut m = windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS::default();
+        if unsafe { l.GetMetrics(&mut m) }.is_err() || m.lineCount == 0 || m.height <= 0.0 {
+            return;
+        }
+        let line = m.height / m.lineCount as f32;
+        self.push_clip(RectF { h: ((r.h / line).floor() * line).min(r.h), ..r });
+        self.draw_lines(&l, r.x, r.y, st.color);
+        self.pop_clip();
     }
 
     /// Text of several lines, `w` wide, from the top down.
@@ -322,6 +370,7 @@ impl Painter<'_> {
 
     /// Draws a bitmap scaled to fill `r`, with rounded corners.
     pub fn image(&mut self, bmp: &ID2D1Bitmap1, r: RectF, radius: f32) {
+        let radius = corner(r.w, r.h, radius);
         unsafe {
             let size = bmp.GetSize();
             if size.width <= 0.0 || size.height <= 0.0 {
@@ -563,7 +612,7 @@ pub mod shot {
             place(&ctx, scale, POINT { x: offset.0, y: offset.1 });
             ctx.Clear(Some(&d2d_color(back)));
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
-            let (theme, cache) = (Theme::default(), TextCache::default());
+            let (theme, cache) = (crate::config::shore_theme(), TextCache::default());
             let brush = ctx.CreateSolidColorBrush(&d2d_color(theme.text), None).unwrap();
             f(&mut Painter { ctx: ctx.clone(), theme: &theme, dwrite: &dwrite, cache: &cache, brush, shapes: None });
             ctx.EndDraw(None, None).unwrap();
@@ -577,6 +626,13 @@ pub mod shot {
     }
 
     const SCALE: u32 = 2;
+
+    #[test]
+    fn corners_are_soft_but_switches_and_dots_stay_round() {
+        assert_eq!((corner(200.0, 28.0, 14.0), corner(300.0, 200.0, 16.0)), (28.0 * 0.3, ROUNDEST));
+        assert_eq!((corner(36.0, 20.0, 10.0), corner(8.0, 8.0, 4.0), corner(200.0, 4.0, 2.0)), (10.0, 4.0, 2.0));
+        assert_eq!(corner(200.0, 40.0, 6.0), 6.0, "never rounder than asked");
+    }
 
     /// Draws `w` by `h` DIP.
     pub fn take(name: &str, w: u32, h: u32, f: impl FnOnce(&mut Painter)) {
@@ -596,13 +652,20 @@ pub mod shot {
 
     /// One of several of the same tab, for scripts/film.py.
     pub fn tab_as(name: &str, id: PanelId, f: impl FnOnce(&mut Painter, RectF, &mut Vec<HitRegion>)) {
-        let order = crate::panels::panel_order(&crate::config::Config::default().panels);
-        let island = crate::config::IslandCfg::default();
-        let shoulders = 2.0 * crate::layout::shoulder_dip(&island, crate::layout::SizeClass::Expanded);
-        let w = std::env::var("NP_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(island.expanded_w) - shoulders;
-        clear(name, w as u32, 260, |p| {
+        let order = crate::ui::nav::by_section(crate::panels::panel_order(&crate::config::Config::default().panels));
+        let mut island = crate::config::IslandCfg::default();
+        if let Some(w) = std::env::var("NP_WIDTH").ok().and_then(|w| w.parse().ok()) {
+            island.expanded_w = w;
+        }
+        let (w, h) = (island.expanded_w, island.expanded_h);
+        let nav = crate::layout::nav_rect_dip(&island);
+        clear(name, w as u32, (nav.y + nav.h) as u32, |p| {
             let mut hits = Vec::new();
-            let full = RectF { x: 0.0, y: 0.0, w, h: 260.0 };
+            let full = RectF { x: 0.0, y: 0.0, w, h };
+            let sea = Rgba(p.theme.tint.0, p.theme.tint.1, p.theme.tint.2, 0xFF);
+            p.glass(full, island.radius_expanded, sea);
+            p.glass(nav, crate::layout::NAV_RADIUS, sea);
+            crate::ui::nav::draw_nav(p, nav, &order, id, &mut hits);
             let area = crate::ui::tabs::draw_tabs(p, full, &order, id, None, &mut hits);
             f(p, area, &mut hits);
         });
@@ -629,6 +692,21 @@ pub mod shot {
             p.ctx.SetTransform(&at);
             icon
         }
+    }
+
+    /// A decoded picture (premultiplied BGRA).
+    pub fn photo(p: &mut Painter, w: u32, h: u32, px: &[u8]) -> ID2D1Bitmap1 {
+        let how = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() };
+        unsafe { p.ctx.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(px.as_ptr().cast()), w * 4, &how).unwrap() }
+    }
+
+    /// One of the city photos built in.
+    pub fn city(p: &mut Painter, id: &str) -> ID2D1Bitmap1 {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let (w, h, px) = crate::render::image::decode_pixels(crate::wallpaper::sources::built_in(id).unwrap(), 1080).unwrap();
+        photo(p, w, h, &px)
     }
 
     /// A made-up landscape in the evening; every `kind` looks different.

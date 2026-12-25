@@ -166,6 +166,19 @@ pub fn set(lang: Lang) -> bool {
     CURRENT.swap(lang as u8, Ordering::Relaxed) != lang as u8
 }
 
+/// The language the README's pictures are drawn in: Turkish as the owner uses
+/// it, or English with `NP_LANG=en`.
+#[cfg(test)]
+pub fn set_for_pictures() {
+    set(if std::env::var("NP_LANG").as_deref() == Ok("en") { Lang::En } else { Lang::Tr });
+}
+
+/// Made-up content for a picture, in its language.
+#[cfg(test)]
+pub fn made_up<'a>(turkish: &'a str, english: &'a str) -> &'a str {
+    if current() == Lang::En { english } else { turkish }
+}
+
 /// Follows `general.language` (`system`, a code, or anything else, which
 /// means `system`); whether the language changed.
 pub fn apply(setting: &str) -> bool {

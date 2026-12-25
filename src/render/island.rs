@@ -3,11 +3,15 @@
 //! ```text
 //! root (ContainerVisual, window-sized)
 //! └── island (ContainerVisual, rounded geometric clip)
+//!     ├── glass    (ContainerVisual, clipped to the islets it is made of, if any)
+//!     │   the next two:
 //!     ├── backdrop (SpriteVisual: host-backdrop blur, or solid colour)
 //!     ├── tint     (SpriteVisual: theme tint colour over the blur)
 //!     ├── hl_layer (ContainerVisual, pinned to the window like content)
 //!     │   └── hl   (SpriteVisual: rounded hover highlight; taskbar)
 //!     └── content  (SpriteVisual: D2D drawing surface)
+//! ├── nav (the islet below the open island: clip, backdrop, tint, light and
+//! │        the lower part of the same drawing surface; `set_nav`)
 //! └── shoulders (two corner pieces for the hanging notch; see shoulder.rs)
 //! ```
 //!
@@ -30,7 +34,7 @@ use windows::core::{HSTRING, Interface, Result};
 use crate::config::{Backdrop, Rgba, Theme};
 use crate::events::WM_APP_ANIM_DONE;
 use crate::render::device::RenderDevice;
-use crate::render::shoulder::{Edge, Shoulders, body_clip};
+use crate::render::shoulder::{Edge, Shoulders, body_clip, rounded};
 
 /// Spring feel: slightly under-damped, quick.
 const SPRING_DAMPING: f32 = 0.82;
@@ -41,6 +45,10 @@ pub struct IslandVisual {
     root: ContainerVisual,
     island: ContainerVisual,
     geometry: CompositionRoundedRectangleGeometry,
+    /// Holds the backdrop and the tint.
+    glass: ContainerVisual,
+    /// What `glass` is cut to (see `set_outlines`).
+    pieces: Vec<Vec<Vector2>>,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
     content: SpriteVisual,
@@ -51,6 +59,7 @@ pub struct IslandVisual {
     /// The thin scrollbar over a scrolling tab.
     bar: SpriteVisual,
     bar_geo: CompositionRoundedRectangleGeometry,
+    nav: Nav,
     /// Whether the island is drawn (see `set_seen`).
     seen: bool,
     surface: CompositionDrawingSurface,
@@ -80,6 +89,47 @@ pub struct IslandVisual {
     pace: f32,
 }
 
+/// The islet below the open island. It shows the part of the content's
+/// surface that lies under it, so both are drawn in one go.
+struct Nav {
+    body: ContainerVisual,
+    clip: CompositionRoundedRectangleGeometry,
+    backdrop: SpriteVisual,
+    tint: SpriteVisual,
+    light: SpriteVisual,
+    light_clip: CompositionRoundedRectangleGeometry,
+    lit: bool,
+    content: SpriteVisual,
+    /// Its place from the island's corner (px); `None` while it is away.
+    at: Option<crate::layout::RectF>,
+}
+
+impl Nav {
+    fn new(c: &Compositor, root: &ContainerVisual) -> Result<Nav> {
+        let body = c.CreateContainerVisual()?;
+        let clip = c.CreateRoundedRectangleGeometry()?;
+        body.SetClip(&c.CreateGeometricClipWithGeometry(&clip)?)?;
+        body.SetOpacity(0.0)?;
+        let full = Vector2 { x: 1.0, y: 1.0 };
+        let backdrop = c.CreateSpriteVisual()?;
+        backdrop.SetRelativeSizeAdjustment(full)?;
+        let tint = c.CreateSpriteVisual()?;
+        tint.SetRelativeSizeAdjustment(full)?;
+        let light = c.CreateSpriteVisual()?;
+        light.SetOpacity(0.0)?;
+        let light_clip = c.CreateRoundedRectangleGeometry()?;
+        light.SetClip(&c.CreateGeometricClipWithGeometry(&light_clip)?)?;
+        let content = c.CreateSpriteVisual()?;
+        let kids = body.Children()?;
+        kids.InsertAtTop(&backdrop)?;
+        kids.InsertAtTop(&tint)?;
+        kids.InsertAtTop(&light)?;
+        kids.InsertAtTop(&content)?;
+        root.Children()?.InsertAtTop(&body)?;
+        Ok(Nav { body, clip, backdrop, tint, light, light_clip, lit: false, content, at: None })
+    }
+}
+
 fn color(c: Rgba) -> Color {
     Color { A: c.3, R: c.0, G: c.1, B: c.2 }
 }
@@ -98,6 +148,10 @@ const POP_OUT_MS: i64 = 120;
 const AT_ONCE: TimeSpan = TimeSpan { duration: 10_000 };
 /// A sliding dock's fade.
 const SLIDE_FADE_MS: i64 = 200;
+/// The sections' islet comes once the island has grown, and goes first.
+const NAV_IN_MS: i64 = 160;
+const NAV_IN_DELAY_MS: i64 = 90;
+const NAV_OUT_MS: i64 = 70;
 
 /// Puts a property somewhere at once. Setting it plainly is ignored while a
 /// spring still moves it, even after `StopAnimation`: it stays wherever the
@@ -191,8 +245,11 @@ impl IslandVisual {
         hl_geo.StartAnimation(&HSTRING::from("Size"), &follow)?;
         hl_layer.Children()?.InsertAtTop(&hl)?;
         let kids = island.Children()?;
-        kids.InsertAtTop(&backdrop)?;
-        kids.InsertAtTop(&tint)?;
+        let glass = c.CreateContainerVisual()?;
+        glass.SetRelativeSizeAdjustment(full)?;
+        glass.Children()?.InsertAtTop(&backdrop)?;
+        glass.Children()?.InsertAtTop(&tint)?;
+        kids.InsertAtTop(&glass)?;
         kids.InsertAtTop(&hl_layer)?;
         kids.InsertAtTop(&content)?;
         let bars = c.CreateContainerVisual()?;
@@ -220,6 +277,7 @@ impl IslandVisual {
         // Keep the content where the island is going while the island's
         // offset animates, so the clip reveals/hides it instead of sliding it.
         let shoulders = Shoulders::new(c, &dev.d2d_factory, &root, &island)?;
+        let nav = Nav::new(c, &root)?;
         let anchor = c.CreatePropertySet()?;
         anchor.InsertVector3(&HSTRING::from("at"), Vector3::default())?;
         let pin = c.CreateExpressionAnimationWithExpression(&HSTRING::from("anchor.at - island.Offset"))?;
@@ -234,6 +292,8 @@ impl IslandVisual {
             root,
             island,
             geometry,
+            glass,
+            pieces: Vec::new(),
             backdrop,
             tint,
             content,
@@ -242,6 +302,7 @@ impl IslandVisual {
             hl_on: false,
             bar,
             bar_geo,
+            nav,
             seen: true,
             surface,
             bars,
@@ -295,6 +356,8 @@ impl IslandVisual {
                 let tint: CompositionBrush = c.CreateColorBrushWithColor(color(super::glass_tint(t.tint, t.chosen)))?.cast()?;
                 self.backdrop.SetBrush(None::<&CompositionBrush>)?;
                 self.tint.SetBrush(&tint)?;
+                self.nav.backdrop.SetBrush(None::<&CompositionBrush>)?;
+                self.nav.tint.SetBrush(&tint)?;
                 self.shoulders.set_brushes(&tint, None)?;
             }
             Backdrop::Glass => {
@@ -302,12 +365,16 @@ impl IslandVisual {
                 let tint: CompositionBrush = c.CreateColorBrushWithColor(color(t.tint))?.cast()?;
                 self.backdrop.SetBrush(&back)?;
                 self.tint.SetBrush(&tint)?;
+                self.nav.backdrop.SetBrush(&back)?;
+                self.nav.tint.SetBrush(&tint)?;
                 self.shoulders.set_brushes(&back, Some(&tint))?;
             }
             Backdrop::Solid => {
                 let back: CompositionBrush = c.CreateColorBrushWithColor(color(t.tint))?.cast()?;
                 self.backdrop.SetBrush(&back)?;
                 self.tint.SetBrush(None::<&CompositionBrush>)?;
+                self.nav.backdrop.SetBrush(&back)?;
+                self.nav.tint.SetBrush(None::<&CompositionBrush>)?;
                 self.shoulders.set_brushes(&back, None)?;
             }
         }
@@ -390,6 +457,82 @@ impl IslandVisual {
         Ok(())
     }
 
+    /// Cuts the glass into `pieces`, each with its corner radius (px, from the
+    /// window's corner, in a window of `window` px).
+    pub fn set_pieces(&mut self, pieces: Vec<(crate::layout::RectF, f32)>, window: Vector2) -> Result<()> {
+        self.set_outlines(pieces.into_iter().map(|(r, radius)| rounded(r, radius)).collect(), window)
+    }
+
+    /// The same for pieces of any outline. From then on the glass stays put
+    /// in the window, like the content, while the island springs.
+    pub fn set_outlines(&mut self, pieces: Vec<Vec<Vector2>>, window: Vector2) -> Result<()> {
+        self.glass.SetSize(window)?;
+        if pieces == self.pieces {
+            return Ok(());
+        }
+        if self.pieces.is_empty() {
+            self.glass.SetRelativeSizeAdjustment(Vector2 { x: 0.0, y: 0.0 })?;
+            let pin = self.dev_compositor.CreateExpressionAnimationWithExpression(&HSTRING::from("-island.Offset"))?;
+            pin.SetReferenceParameter(&HSTRING::from("island"), &self.island)?;
+            self.glass.StartAnimation(&HSTRING::from("Offset"), &pin)?;
+        }
+        self.glass.SetClip(&self.shoulders.outlines_clip(&pieces)?)?;
+        self.pieces = pieces;
+        Ok(())
+    }
+
+    /// Shows the islet at `at` (px, from the island's corner, which is at
+    /// `corner` in the window) with corners of `radius`, or fades it out.
+    pub fn set_nav(&mut self, at: Option<crate::layout::RectF>, radius: f32, corner: Vector2, animate: bool) -> Result<()> {
+        let c = &self.dev_compositor;
+        let opacity = HSTRING::from("Opacity");
+        let was = std::mem::replace(&mut self.nav.at, at);
+        let Some(r) = at else {
+            if was.is_some() {
+                self.nav.body.StartAnimation(&opacity, &fade(c, self.pace, 0.0, if animate { NAV_OUT_MS } else { 1 })?)?;
+            }
+            return Ok(());
+        };
+        let size = Vector2 { x: r.w, y: r.h };
+        self.nav.body.SetSize(size)?;
+        self.nav.body.SetOffset(Vector3 { x: corner.x + r.x, y: corner.y + r.y, z: 0.0 })?;
+        self.nav.clip.SetSize(size)?;
+        self.nav.clip.SetCornerRadius(Vector2 { x: radius, y: radius })?;
+        self.nav.content.SetOffset(Vector3 { x: -r.x, y: -r.y, z: 0.0 })?;
+        if was.is_none() {
+            let a = fade(c, self.pace, 1.0, if animate { NAV_IN_MS } else { 1 })?;
+            if animate {
+                a.SetDelayTime(TimeSpan { duration: NAV_IN_DELAY_MS * 10_000 })?;
+            }
+            self.nav.body.StartAnimation(&opacity, &a)?;
+        }
+        Ok(())
+    }
+
+    /// Lights `r` (px, from the island's corner) if it is on the islet, or
+    /// puts the light there out; whether it is.
+    fn light_nav(&mut self, r: Option<crate::layout::RectF>, radius: f32, col: Rgba, fade_ms: i64) -> Result<bool> {
+        let c = &self.dev_compositor;
+        let opacity = HSTRING::from("Opacity");
+        let on = r.zip(self.nav.at).filter(|(r, nav)| r.y >= nav.y);
+        let Some((r, nav)) = on else {
+            if std::mem::take(&mut self.nav.lit) {
+                self.nav.light.StartAnimation(&opacity, &fade(c, self.pace, 0.0, fade_ms)?)?;
+            }
+            return Ok(false);
+        };
+        let size = Vector2 { x: r.w, y: r.h };
+        self.nav.light.SetBrush(&c.CreateColorBrushWithColor(color(col))?)?;
+        self.nav.light.SetOffset(Vector3 { x: r.x - nav.x, y: r.y - nav.y, z: 0.0 })?;
+        self.nav.light.SetSize(size)?;
+        self.nav.light_clip.SetSize(size)?;
+        self.nav.light_clip.SetCornerRadius(Vector2 { x: radius, y: radius })?;
+        if !std::mem::replace(&mut self.nav.lit, true) {
+            self.nav.light.StartAnimation(&opacity, &fade(c, self.pace, 1.0, fade_ms)?)?;
+        }
+        Ok(true)
+    }
+
     /// Moves the hover highlight to `r` (physical px, window coordinates),
     /// gliding there with the island's spring if it is already showing;
     /// `None` fades it out.
@@ -407,7 +550,9 @@ impl IslandVisual {
     /// the pointer is and never travels. Without `animate` (Windows' own
     /// animation switch is off) it also appears and goes at once.
     pub fn set_hover(&mut self, r: Option<crate::layout::RectF>, radius: f32, col: Rgba, animate: bool) -> Result<()> {
-        self.highlight_fading(r, radius, col, false, if animate { HIGHLIGHT_FADE_MS } else { 1 })
+        let ms = if animate { HIGHLIGHT_FADE_MS } else { 1 };
+        let on_nav = self.light_nav(r, radius, col, ms)?;
+        self.highlight_fading(r.filter(|_| !on_nav), radius, col, false, ms)
     }
 
     /// Puts the scrollbar's thumb at `r` (physical px, from the content's
@@ -579,6 +724,8 @@ impl IslandVisual {
         brush.SetHorizontalAlignmentRatio(0.0)?;
         brush.SetVerticalAlignmentRatio(0.0)?;
         self.content.SetBrush(&brush)?;
+        self.nav.content.SetBrush(&brush)?;
+        self.nav.content.SetSize(Vector2 { x: w, y: h })?;
         self.content.SetSize(Vector2 { x: w, y: h })
     }
 
@@ -640,7 +787,7 @@ mod tests {
             let at = RectI { left: 40, top: 200, right: 40 + W, bottom: 200 + H };
             let ex = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP;
             let hwnd =
-                unsafe { CreateWindowExW(ex, w!("Static"), w!("PixelPerch test"), WS_POPUP, at.left, at.top, W, H, None, None, None, None).unwrap() };
+                unsafe { CreateWindowExW(ex, w!("Static"), w!("Shore test"), WS_POPUP, at.left, at.top, W, H, None, None, None, None).unwrap() };
             let mut v = IslandVisual::new(&dev, hwnd).unwrap();
             v.resize_content(&dev, W as f32, H as f32).unwrap();
             unsafe {
@@ -688,6 +835,29 @@ mod tests {
             show(None, 150);
         }
         assert!(wrong.is_empty(), "(rested, gap, seen): {wrong:?}");
+    }
+
+    #[test]
+    #[ignore = "shows a window and reads its pixels"]
+    fn live_glass_cut_into_pieces_leaves_the_room_between_them_open() {
+        let (stage, mut v) = Stage::new();
+        v.set_theme(&solid(RED)).unwrap();
+        let whole = Vector2 { x: W as f32, y: H as f32 };
+        v.set_shape(whole, Vector2 { x: 0.0, y: 0.0 }, 30.0, None, 0.0, false).unwrap();
+        let piece = |x: f32, w: f32| (RectF { x, y: 0.0, w, h: H as f32 }, 30.0);
+        for gap in [0.0, 40.0] {
+            // Again with others: they are cut anew.
+            v.set_pieces(vec![piece(0.0, 100.0 + gap), piece(112.0 + gap, 308.0 - gap)], whole).unwrap();
+            wait(300);
+            let shot = crate::tools::capture::grab(stage.at).unwrap();
+            let is_red = |x: usize| {
+                let p = &shot.px[(H as usize / 2 * W as usize + x) * 4..];
+                p[2] > 200 && p[1] < 60
+            };
+            let g = gap as usize;
+            assert!(is_red(50) && is_red(90 + g) && is_red(125 + g) && is_red(400), "{gap}");
+            assert!(!is_red(106 + g), "{gap}: the gap is open");
+        }
     }
 
     /// The pointer going along the dock a hundred times at each speed. Takes
@@ -792,7 +962,7 @@ mod tests {
     #[ignore = "moves the pointer onto the running app's island"]
     fn live_the_running_island_opens_where_it_is() {
         use windows::Win32::Foundation::{POINT, RECT};
-        let hwnd = unsafe { FindWindowW(crate::window::overlay::CLASS_NAME, None) }.expect("PixelPerch is running");
+        let hwnd = unsafe { FindWindowW(crate::window::overlay::CLASS_NAME, None) }.expect("Shore is running");
         let mut r = RECT::default();
         unsafe { GetWindowRect(hwnd, &mut r).unwrap() };
         let at = RectI { left: r.left - 40, top: r.top, right: r.right + 40, bottom: r.top + 70 };

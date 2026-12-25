@@ -27,6 +27,9 @@ const EVERY: Duration = Duration::from_secs(30 * 60);
 const LOOK: Duration = Duration::from_secs(20);
 /// The note comes this long before an event (minutes).
 pub const NOTE_BEFORE: i64 = 10;
+/// For a meeting to join there is a second one, as it starts (minutes).
+const JOIN_BEFORE: i64 = 1;
+const JOIN_AFTER: i64 = 3;
 /// The days kept, around today.
 const DAYS_BACK: i64 = 62;
 const DAYS_ON: i64 = 400;
@@ -180,6 +183,7 @@ fn wake() {
 fn run(tx: &EventSender, woken: &Receiver<()>) {
     let mut fetched: Option<Instant> = None;
     let mut noted: HashSet<(i64, std::sync::Arc<str>)> = HashSet::new();
+    let mut begun = noted.clone();
     loop {
         if fetched.is_none_or(|t| t.elapsed() >= EVERY) {
             fetch_all();
@@ -188,9 +192,19 @@ fn run(tx: &EventSender, woken: &Receiver<()>) {
         }
         if NOTES.load(Ordering::Relaxed) {
             let events: Vec<Event> = state().events.iter().map(|(_, e)| e.clone()).collect();
-            for e in due(&events, remind::now(), &noted) {
+            let now = remind::now();
+            let soon = |e: &Event| AppEvent::EventSoon { what: e.title.chars().take(200).collect(), at: e.start, join: e.join.clone() };
+            for e in due(&events, now, &noted) {
                 noted.insert((e.start, e.title.clone()));
-                tx.send(AppEvent::EventSoon { what: e.title.chars().take(200).collect(), at: e.start });
+                if e.start - now <= JOIN_BEFORE {
+                    // Found late: one note is enough.
+                    begun.insert((e.start, e.title.clone()));
+                }
+                tx.send(soon(e));
+            }
+            for e in starting(&events, now, &begun) {
+                begun.insert((e.start, e.title.clone()));
+                tx.send(soon(e));
             }
         }
         match woken.recv_timeout(LOOK) {
@@ -205,6 +219,12 @@ fn run(tx: &EventSender, woken: &Receiver<()>) {
 /// noted yet (all-day ones never are).
 fn due<'a>(events: &'a [Event], now: i64, noted: &HashSet<(i64, std::sync::Arc<str>)>) -> Vec<&'a Event> {
     events.iter().filter(|e| !e.all_day && e.start > now && e.start - now <= NOTE_BEFORE && !noted.contains(&(e.start, e.title.clone()))).collect()
+}
+
+/// Meetings to join that start now and were not called out yet.
+fn starting<'a>(events: &'a [Event], now: i64, begun: &HashSet<(i64, std::sync::Arc<str>)>) -> Vec<&'a Event> {
+    let now_is_the_time = |e: &Event| e.start - now <= JOIN_BEFORE && now - e.start <= JOIN_AFTER;
+    events.iter().filter(|e| e.join.is_some() && !e.all_day && now_is_the_time(e) && !begun.contains(&(e.start, e.title.clone()))).collect()
 }
 
 /// The window of events kept: local minutes around today.
@@ -439,7 +459,7 @@ mod tests {
     }
 
     fn ev(start: i64, all_day: bool) -> Event {
-        Event { title: format!("e{start}").into(), start, end: start + 30, all_day }
+        Event { title: format!("e{start}").into(), start, end: start + 30, all_day, join: None }
     }
 
     #[test]
@@ -452,6 +472,17 @@ mod tests {
         assert!(due(&events, 1000, &noted).is_empty(), "noted once");
         let later: Vec<i64> = due(&events, 1001, &noted).iter().map(|e| e.start).collect();
         assert_eq!(later, [1011], "now 10 minutes away");
+    }
+
+    #[test]
+    fn a_meeting_to_join_is_called_out_once_more_as_it_starts() {
+        let meeting = |start| Event { join: Some("https://zoom.us/j/1".into()), ..ev(start, false) };
+        let events = [meeting(1000), meeting(1001), meeting(1002), meeting(996), ev(1001, false)];
+        let mut begun = HashSet::new();
+        let now: Vec<i64> = starting(&events, 1000, &begun).iter().map(|e| e.start).collect();
+        assert_eq!(now, [1000, 1001], "not too early, not long begun, and only with a link");
+        begun.extend(events.iter().map(|e| (e.start, e.title.clone())));
+        assert!(starting(&events, 1000, &begun).is_empty());
     }
 
     #[test]

@@ -20,6 +20,8 @@ const YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
 /// The longest an event is taken to last (minutes): a year.
 const LONGEST: i64 = 366 * DAY_MIN;
 const DAY_MIN: i64 = 24 * 60;
+/// Where the link to a meeting may be: first where nothing else is.
+const JOIN_IN: [&str; 6] = ["X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-GOOGLE-CONFERENCE", "LOCATION", "URL", "DESCRIPTION", "X-ALT-DESC"];
 /// The title of an event that has none (a "busy" block).
 const NAMELESS: &str = k!("Busy");
 
@@ -32,6 +34,8 @@ pub struct Event {
     pub end: i64,
     /// All day long: `start` is the day's midnight.
     pub all_day: bool,
+    /// The page to join it on, for an online meeting.
+    pub join: Option<Arc<str>>,
 }
 
 /// The events of `text` that touch `from..to` (local minutes), first ones
@@ -179,6 +183,7 @@ fn zone_named(name: &str) -> Zone {
 struct Raw {
     uid: String,
     title: Arc<str>,
+    join: Option<Arc<str>>,
     start: When,
     end: Option<When>,
     /// Minutes, from DURATION.
@@ -221,6 +226,7 @@ impl Raw {
         Some(Raw {
             uid: find("UID").map(|p| p.value.clone()).unwrap_or_default(),
             title: find("SUMMARY").map(|p| unescape(&p.value)).filter(|t| !t.trim().is_empty()).map(Arc::from).unwrap_or_else(|| crate::i18n::tr(NAMELESS).into()),
+            join: JOIN_IN.iter().filter_map(|n| find(n)).find_map(|p| super::join::link_in(&unescape(&p.value))).map(Arc::from),
             start: first("DTSTART")?,
             end: first("DTEND"),
             duration: find("DURATION").and_then(|p| duration(&p.value)),
@@ -242,7 +248,7 @@ impl Raw {
         let length = self.length(local);
         let event = |w: When| {
             let start = w.local(local)?;
-            Some(Event { title: self.title.clone(), start, end: start.saturating_add(length), all_day: w.date })
+            Some(Event { title: self.title.clone(), start, end: start.saturating_add(length), all_day: w.date, join: self.join.clone() })
         };
         let starts = self.rule.as_deref().filter(|_| self.recurrence_id.is_none()).and_then(|r| self.repeats(r, from - length, to));
         match starts {
@@ -353,11 +359,23 @@ mod tests {
     #[test]
     fn a_meeting_comes_out_in_local_time() {
         let e = all(&cal("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Stand-up\r\nDTSTART:20261210T093000Z\r\nDTEND:20261210T100000Z\r\nEND:VEVENT\r\n"));
-        assert_eq!(e, vec![Event { title: "Stand-up".into(), start: day(2026, 12, 10) + 9 * 60 + 30, end: day(2026, 12, 10) + 10 * 60, all_day: false }]);
+        assert_eq!(e, vec![Event { title: "Stand-up".into(), start: day(2026, 12, 10) + 9 * 60 + 30, end: day(2026, 12, 10) + 10 * 60, all_day: false, join: None }]);
         // In India it is five and a half hours later.
         let ist = |t: DateTime<Utc>| t.naive_utc() + chrono::Duration::minutes(330);
         let e = read(&cal("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:x\r\nDTSTART:20261210T093000Z\r\nEND:VEVENT\r\n"), 0, day(2030, 1, 1), &ist).unwrap();
         assert_eq!(e[0].start, day(2026, 12, 10) + 15 * 60);
+    }
+
+    #[test]
+    fn an_online_meeting_has_its_link_each_time_it_repeats() {
+        // The link is in the description, over two lines, as Outlook writes it.
+        let e = all(&cal(
+            "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Sync\r\nDTSTART:20261210T093000Z\r\nRRULE:FREQ=DAILY;COUNT=2\r\nLOCATION:Microsoft Teams Meeting\r\nDESCRIPTION:Join\\n<https://teams.microsoft.com/l/meetup-j\r\n oin/19%3ameeting_x/0?context=1>\\nBye\r\nEND:VEVENT\r\n",
+        ));
+        assert_eq!(e.len(), 2);
+        assert!(e.iter().all(|e| e.join.as_deref() == Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting_x/0?context=1")));
+        let e = all(&cal("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Lunch\r\nDTSTART:20261210T093000Z\r\nLOCATION:https://example.com/menu\r\nEND:VEVENT\r\n"));
+        assert_eq!(e[0].join, None);
     }
 
     #[test]
@@ -383,7 +401,7 @@ mod tests {
     #[test]
     fn an_all_day_event_takes_its_day() {
         let e = all(&cal("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Holiday\r\nDTSTART;VALUE=DATE:20261225\r\nEND:VEVENT\r\n"));
-        assert_eq!(e, vec![Event { title: "Holiday".into(), start: day(2026, 12, 25), end: day(2026, 12, 26), all_day: true }]);
+        assert_eq!(e, vec![Event { title: "Holiday".into(), start: day(2026, 12, 25), end: day(2026, 12, 26), all_day: true, join: None }]);
         let two = all(&cal("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Trip\r\nDTSTART;VALUE=DATE:20261224\r\nDTEND;VALUE=DATE:20261226\r\nEND:VEVENT\r\n"));
         assert_eq!((two[0].start, two[0].end), (day(2026, 12, 24), day(2026, 12, 26)));
     }

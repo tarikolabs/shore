@@ -9,9 +9,11 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::System::Ole::DROPEFFECT_COPY;
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 
 use super::dragout::{self, DragPayload};
 use super::imaging;
+use super::ready::{ReadyAction, ReadyTexts};
 use crate::i18n::{tr, trf};
 use super::store::{ClipItem, ClipKind, ClipStore, MAX_IMAGE_BYTES, MAX_IMAGE_DIR_BYTES, accept_text, classify_text, prune_images};
 use super::watch::{self, Captured, Payload};
@@ -32,6 +34,7 @@ const CARD_GAP: f32 = 10.0;
 const CARD_R: f32 = 14.0;
 const FOOT_H: f32 = 26.0;
 const SEARCH_W: f32 = 150.0;
+const SEARCH_LEAST: f32 = 56.0;
 const THUMB_PX: u32 = 256;
 const MAX_THUMBS: usize = 24;
 const SAVE_EVERY_MS: u64 = 1000;
@@ -63,6 +66,8 @@ const TABS: [(&str, Option<ClipKind>); 5] = [
     (k!("Files"), Some(ClipKind::Files)),
 ];
 
+const READY: &str = k!("Ready");
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClipAction {
     Tab(Option<ClipKind>),
@@ -75,6 +80,9 @@ pub enum ClipAction {
     /// Keep no more copies from the app item `0` came from (#22).
     SkipApp(u64),
     DragStart(u64),
+    /// The ready texts instead of the history.
+    ShowReady,
+    Ready(ReadyAction),
 }
 
 /// Short "how long ago" for a card footer.
@@ -141,6 +149,9 @@ pub struct ClipPanel {
     max_items: usize,
     /// When the bin was clicked once; a second click soon after clears.
     clear_armed: Option<u64>,
+    ready: ReadyTexts,
+    /// They are on view instead of the history.
+    on_ready: bool,
 }
 
 impl ClipPanel {
@@ -160,6 +171,8 @@ impl ClipPanel {
             last_save: 0,
             max_items: max,
             clear_armed: None,
+            ready: ReadyTexts::default(),
+            on_ready: false,
         }
     }
 
@@ -298,6 +311,17 @@ impl ClipPanel {
         true
     }
 
+    /// Puts a ready text on the clipboard; not into the history.
+    fn copy_ready(&mut self, i: usize, ctx: &Ctx) {
+        let Some(text) = self.ready.text(i) else { return };
+        if let Err(e) = watch::write(ctx.hwnd, Payload::Text(&text)) {
+            log::debug(&format!("copying a ready text failed: {e}"));
+            return;
+        }
+        self.ready.was_copied(i);
+        paste_where_one_types(ctx);
+    }
+
     fn drag_out(&mut self, id: u64) {
         let Some(item) = self.store.items.iter().find(|i| i.id == id).cloned() else { return };
         let image_path: Vec<String> =
@@ -315,9 +339,9 @@ impl ClipPanel {
     fn draw_head(&self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {
         let theme = p.theme.clone();
         let mut x = r.x;
-        for (label, kind) in TABS {
+        let tabs = TABS.map(|(label, kind)| (label, !self.on_ready && self.tab == kind, ClipAction::Tab(kind)));
+        for (label, on, action) in tabs.into_iter().chain([(READY, self.on_ready, ClipAction::ShowReady)]) {
             let label = tr(label);
-            let on = self.tab == kind;
             let st = TextStyle {
                 size: 11.5,
                 weight: 600,
@@ -331,8 +355,12 @@ impl ClipPanel {
                 p.round_rect(pill, r.h / 2.0, faint(theme.text, 0x1F));
             }
             p.text(label, pill, &st);
-            hits.push(HitRegion { rect: pill, action: Action::Clip(ClipAction::Tab(kind)), drag: false });
+            hits.push(HitRegion { rect: pill, action: Action::Clip(action), drag: false });
             x += w + 2.0;
+        }
+        if self.on_ready {
+            // The rest is the history's.
+            return;
         }
         // Right side: pause, clear, search.
         let right = r.x + r.w;
@@ -355,14 +383,16 @@ impl ClipPanel {
         let (g, c) = if self.paused { (GLYPH_RECORD, theme.accent) } else { (GLYPH_PAUSE, theme.subtext) };
         p.icon(g, pause, 12.0, c);
         hits.push(HitRegion { rect: pause, action: Action::Clip(ClipAction::TogglePause), drag: false });
-        let search = RectF { x: pause.x - 6.0 - SEARCH_W, y: r.y, w: SEARCH_W, h: r.h };
+        // What the tabs leave, on a narrow island or with long words.
+        let sw = (pause.x - 14.0 - x).clamp(SEARCH_LEAST, SEARCH_W);
+        let search = RectF { x: pause.x - 6.0 - sw, y: r.y, w: sw, h: r.h };
         p.round_rect(search, r.h / 2.0, faint(theme.text, if self.search.active() { 0x24 } else { 0x14 }));
         p.icon(GLYPH_SEARCH, RectF { x: search.x + 6.0, w: 18.0, ..search }, 11.0, theme.subtext);
         let field = RectF { x: search.x + 26.0, w: search.w - 32.0, ..search };
         self.search.draw(p, field, tr("Search"), 12.0);
         hits.push(HitRegion { rect: search, action: Action::Clip(ClipAction::FocusSearch), drag: false });
-        if self.paused {
-            let note = RectF { x: x + 6.0, w: search.x - x - 12.0, ..r };
+        let note = RectF { x: x + 6.0, w: search.x - x - 12.0, ..r };
+        if self.paused && note.w > 24.0 {
             p.text(tr("Paused"), note, &TextStyle { size: 11.0, weight: 600, color: theme.accent, ..TextStyle::default() });
         }
     }
@@ -387,7 +417,7 @@ impl ClipPanel {
             ClipKind::Text => {
                 let st = TextStyle { size: 12.0, color: theme.text, ellipsis: false, ..TextStyle::default() };
                 let t: String = it.text.as_deref().unwrap_or("").chars().take(400).collect();
-                p.text(t.trim(), body, &st);
+                p.text_top(t.trim(), body, &st);
             }
             ClipKind::Link => {
                 let url = it.text.as_deref().unwrap_or("").trim();
@@ -460,6 +490,7 @@ impl Panel for ClipPanel {
     }
 
     fn on_open(&mut self, ctx: &mut Ctx) {
+        self.ready.open(crate::config::data_dir().join("texts.json"));
         let ids: Vec<u64> = self.store.items.iter().take(MAX_THUMBS).map(|i| i.id).collect();
         for id in ids {
             self.load_thumb(id, ctx.dev);
@@ -468,6 +499,7 @@ impl Panel for ClipPanel {
 
     fn on_close(&mut self, _ctx: &mut Ctx) {
         self.search.release();
+        self.ready.finish();
         self.clear_armed = None;
         self.save(true);
     }
@@ -476,6 +508,10 @@ impl Panel for ClipPanel {
         let head = RectF { h: HEAD_H, ..area };
         self.draw_head(p, head, hits);
         let strip = RectF { y: area.y + HEAD_H + 10.0, h: area.h - HEAD_H - 12.0, ..area };
+        if self.on_ready {
+            self.ready.draw(p, strip, hits);
+            return;
+        }
         let shown: Vec<ClipItem> = self.store.search(&self.search.text, self.tab).into_iter().cloned().collect();
         if shown.is_empty() {
             self.draw_empty(p, strip);
@@ -500,7 +536,16 @@ impl Panel for ClipPanel {
     fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool {
         let Action::Clip(a) = a else { return false };
         match a {
+            ClipAction::ShowReady => {
+                self.search.release();
+                self.ready.finish();
+                self.on_ready = true;
+            }
+            ClipAction::Ready(ReadyAction::Copy(i)) => self.copy_ready(*i, ctx),
+            ClipAction::Ready(r) => self.ready.act(r, ctx.hwnd),
             ClipAction::Tab(k) => {
+                self.ready.finish();
+                self.on_ready = false;
                 self.tab = *k;
                 self.scroll = 0.0;
             }
@@ -508,10 +553,7 @@ impl Panel for ClipPanel {
             ClipAction::Copy(id) => {
                 self.search.release();
                 if self.copy_back(*id, ctx.hwnd) {
-                    let (fg, class) = watch::foreground();
-                    if watch::should_paste(ctx.cfg.clipboard.paste_on_click, class.as_deref(), fg == ctx.hwnd) {
-                        watch::send_paste();
-                    }
+                    paste_where_one_types(ctx);
                 }
             }
             ClipAction::SkipApp(id) => {
@@ -583,7 +625,30 @@ impl Panel for ClipPanel {
         }
     }
 
-    fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {
+    fn on_key(&mut self, key: VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
+        self.ready.on_key(key)
+    }
+
+    fn on_press(&mut self, x: f32, y: f32, ctx: &mut Ctx) -> bool {
+        self.ready.press(x, y, ctx.hwnd)
+    }
+
+    fn on_press_move(&mut self, x: f32, y: f32) {
+        self.ready.drag(x, y);
+    }
+
+    fn holds_open(&self) -> bool {
+        self.ready.has_keyboard()
+    }
+
+    fn tick_ms(&self) -> Option<u32> {
+        self.ready.tick_ms()
+    }
+
+    fn on_char(&mut self, c: char, ctx: &mut Ctx) -> bool {
+        if self.ready.is_editing() {
+            return self.ready.on_char(c, ctx.hwnd);
+        }
         if !self.search.active() {
             return false;
         }
@@ -601,10 +666,17 @@ impl Panel for ClipPanel {
     }
 
     fn set_scroll(&mut self, v: f32) {
+        if self.on_ready {
+            return self.ready.set_scroll(v);
+        }
         self.scroll = v;
     }
 
     fn on_wheel(&mut self, delta: i32) -> bool {
+        if self.on_ready {
+            self.ready.on_wheel(delta);
+            return true;
+        }
         self.scroll -= delta as f32 / 120.0 * WHEEL_STEP;
         true
     }
@@ -612,7 +684,16 @@ impl Panel for ClipPanel {
 
 impl Drop for ClipPanel {
     fn drop(&mut self) {
+        self.ready.finish();
         self.save(true);
+    }
+}
+
+/// What was just copied also goes where one is typing, if that is wanted.
+fn paste_where_one_types(ctx: &Ctx) {
+    let (fg, class) = watch::foreground();
+    if watch::should_paste(ctx.cfg.clipboard.paste_on_click, class.as_deref(), fg == ctx.hwnd) {
+        watch::send_paste();
     }
 }
 
@@ -658,6 +739,35 @@ mod tests {
     }
 
     #[test]
+    fn the_search_box_stays_clear_of_the_tabs_at_any_width() {
+        for w in [464.0, 504.0, 760.0] {
+            let mut hits = Vec::new();
+            let mut c = ClipPanel::new();
+            crate::ui::painter::shot::take(&format!("clip-head-{w}"), w as u32, 26, |p| c.draw_head(p, RectF { x: 0.0, y: 0.0, w, h: 26.0 }, &mut hits));
+            let of = |a: ClipAction| hits.iter().find(|h| h.action == Action::Clip(a.clone())).unwrap().rect;
+            let (ready, search) = (of(ClipAction::ShowReady), of(ClipAction::FocusSearch));
+            assert!(ready.x + ready.w <= search.x, "{w}: {} > {}", ready.x + ready.w, search.x);
+        }
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_ready_texts() {
+        use crate::clipboard::ready;
+        use crate::ui::painter::shot;
+        crate::i18n::set_for_pictures();
+        let mut c = ClipPanel::new();
+        c.store = ClipStore::new(50);
+        shot::tab_as("tr-clipboard", PanelId::Clipboard, |p, area, hits| c.draw(p, area, hits));
+        c.on_ready = true;
+        for (name, texts) in [("tr-ready", ready::samples()), ("tr-ready-edit", ready::being_written())] {
+            c.ready = texts;
+            shot::tab_as(name, PanelId::Clipboard, |p, area, hits| c.draw(p, area, hits));
+        }
+        c.ready = ReadyTexts::default();
+    }
+
+    #[test]
     #[ignore = "a picture for the README"]
     fn picture_clipboard() {
         use crate::ui::painter::shot;
@@ -668,7 +778,7 @@ mod tests {
         c.store.items = vec![
             item(1, ClipKind::Text, "Bread, olive oil, tomatoes and two lemons for Friday", 1, false),
             ClipItem { text: None, image_file: Some("x".into()), ..item(2, ClipKind::Image, "", 6, false) },
-            item(3, ClipKind::Link, "https://github.com/Rover1218/PixelPerch", 14, true),
+            item(3, ClipKind::Link, "https://github.com/tarikokutan-debug/shore", 14, true),
             ClipItem { text: None, files: vec!["D:\\Trip\\Plan.pdf".into()], ..item(4, ClipKind::Files, "", 50, false) },
             item(5, ClipKind::Text, "The train leaves at 9:42 from platform 3", 200, false),
         ];

@@ -1,10 +1,10 @@
-# PixelPerch translations: Español (Spanish) (es)
+# Shore translations: Español (Spanish) (es)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
 # or write {0}, {1}... to put the values in another order.
 # Lines starting with # are comments. Text with no line here shows in English.
-# Don't translate PixelPerch, Windows, or names of other products.
+# Don't translate Shore, Windows, or names of other products.
 +{} background	+{} en segundo plano
 +{} more	+{} más
 0 min	0 min
@@ -12,7 +12,6 @@
 7 days	7 días
 A note before events	Un aviso antes de los eventos
 A thin strip at the end of the dock	Una franja fina al final del dock
-AI	IA
 About this PC	Acerca de este PC
 Accent colour	Color de énfasis
 Accessibility	Accesibilidad
@@ -26,7 +25,6 @@ Allow it in Windows Settings › Privacy & security › Notifications	Permítelo
 Alt+Space	Alt+Espacio
 Always	Siempre
 Animation speed	Velocidad de animación
-Anime	Anime
 App	Aplicación
 Appearance	Apariencia
 Apps listed in the Task Manager tab	Aplicaciones de la pestaña Administrador de tareas
@@ -87,7 +85,6 @@ Closing…	Cerrando…
 Cloudy	Nublado
 Color filters	Filtros de color
 Colors	Colores
-Colours of the island	Colores de la isla
 Connect	Conectar
 Connected	Conectado
 Connected, secured	Conectado, segura
@@ -163,7 +160,6 @@ Gap from top	Margen superior
 General	General
 Get LibreOffice	Obtener LibreOffice
 Getting today's pictures…	Obteniendo las imágenes de hoy…
-Ghibli	Ghibli
 GitHub couldn't be asked	No se pudo consultar GitHub
 Glass	Cristal
 Google Calendar, Outlook or Todoist, by their secret link	Google Calendar, Outlook o Todoist, con su vínculo secreto
@@ -229,7 +225,6 @@ Live captions	Subtítulos en directo
 Loading controls…	Cargando controles…
 Location	Ubicación
 Lock screen	Pantalla de bloqueo
-Look for updates	Comprobar actualizaciones
 Looking outside…	Mirando fuera…
 Looking…	Buscando…
 Looking… Windows may ask for your location first	Buscando… Windows puede pedirte tu ubicación antes
@@ -247,7 +242,6 @@ Microphone is muted	El micrófono está silenciado
 Microphone mute	Micrófono silenciado
 Microphone on the dock	Micrófono en el dock
 Minimal	Minimalista
-Mirror Windows notifications in the island	Reflejar las notificaciones de Windows en la isla
 Mobile hotspot	Punto de acceso móvil
 Mobile hotspot isn't available on this connection	El punto de acceso móvil no está disponible en esta conexión
 Mono audio	Audio mono
@@ -263,7 +257,6 @@ Move	Mover
 Multitasking	Multitarea
 Music	Música
 Muted	Silenciado
-Muted apps	Aplicaciones silenciadas
 NET	RED
 Narrator	Narrador
 Nature	Naturaleza
@@ -272,7 +265,6 @@ Needs Office or LibreOffice (free)	Necesita Office o LibreOffice (gratis)
 Needs a password: opening Windows' Wi-Fi list	Requiere contraseña: abriendo la lista Wi-Fi de Windows
 Network and internet	Red e Internet
 New note	Nueva nota
-New notifications drop down from the island	Las notificaciones nuevas bajan desde la isla
 New notifications from your apps show up here	Las notificaciones nuevas de tus aplicaciones aparecen aquí
 New wallpaper every day	Fondo de pantalla nuevo cada día
 Next to the original, which is unchanged	Junto al original, que no cambia
@@ -315,8 +307,6 @@ Notifications aren't set up: {}. You can do it later in the Notifications tab.	L
 Notifications couldn't be set up: {}	No se pudieron configurar las notificaciones: {}
 Notifications in the island	Notificaciones en la isla
 Notifications need your permission	Las notificaciones necesitan tu permiso
-Notifications: not set up yet: see the Notifications tab	Notificaciones: aún sin configurar: consulta la pestaña Notificaciones
-Notifications: set up	Notificaciones: configuradas
 Ocean	Océano
 Of the words in the island, the dock and Settings	De los textos de la isla, el dock y Configuración
 Off	Desactivado
@@ -325,18 +315,17 @@ Office couldn't be started	No se pudo iniciar Office
 Office couldn't convert that file	Office no pudo convertir ese archivo
 Office took too long	Office tardó demasiado
 On	Activado
-On GitHub, every 10 minutes; they are installed when you say so	En GitHub, cada 10 minutos; se instalan cuando tú digas
 On the island, 10 minutes before each one starts	En la isla, 10 minutos antes de que empiece cada uno
 On the left, under “Settings for my calendars”, pick a calendar.	A la izquierda, en “Configuración de mis calendarios”, elige un calendario.
 One moment	Un momento
 Only icons on the buttons	Solo iconos en los botones
-Only read: PixelPerch never changes your calendar.	Solo lectura: PixelPerch nunca cambia tu calendario.
+Only read: Shore never changes your calendar.	Solo lectura: Shore nunca cambia tu calendario.
 Only that screen's	Solo las de esa pantalla
 Opacity	Opacidad
 Open	Abrir
 Open Google Calendar's settings with the button below.	Abre la configuración de Google Calendar con el botón de abajo.
 Open Outlook's shared calendar settings with the button below.	Abre la configuración de calendarios compartidos de Outlook con el botón de abajo.
-Open PixelPerch when you sign in	Abrir PixelPerch al iniciar sesión
+Open Shore when you sign in	Abrir Shore al iniciar sesión
 Open Todoist's integration settings with the button below.	Abre la configuración de integraciones de Todoist con el botón de abajo.
 Open after hovering	Abrir al pasar el puntero
 Open config file	Abrir archivo de configuración
@@ -345,7 +334,6 @@ Open data folder	Abrir carpeta de datos
 Open height	Alto (abierta)
 Open width	Ancho (abierta)
 Open {}	Abrir {}
-Opens Windows' search	Abre la búsqueda de Windows
 Opens the Search tab from any app	Abre la pestaña Buscar desde cualquier aplicación
 Over maximised windows	Sobre ventanas maximizadas
 PC screen only	Solo pantalla de PC
@@ -356,20 +344,19 @@ Paste on click	Pegar al hacer clic
 Pause notch	Pausar muesca
 Paused	En pausa
 Permission wasn't given	No se concedió el permiso
-Photos	Fotos
 Pick an area or a window, from any app	Elige un área o una ventana, desde cualquier aplicación
 Pin to taskbar	Anclar a la barra de tareas
 Pinned items are always kept	Los elementos anclados siempre se guardan
-PixelPerch Settings	Configuración de PixelPerch
-PixelPerch Setup	Instalación de PixelPerch
-PixelPerch is removed	PixelPerch se ha quitado
-PixelPerch is running	PixelPerch se está ejecutando
-PixelPerch is still in use: {}	PixelPerch aún está en uso: {}
-PixelPerch is still running and couldn't be closed: {}	PixelPerch sigue en ejecución y no se pudo cerrar: {}
-PixelPerch isn't in that folder any more	PixelPerch ya no está en esa carpeta
-PixelPerch needs Windows 11.	PixelPerch requiere Windows 11.
-PixelPerch's controls on the island, or Windows' quick settings	Los controles de PixelPerch en la isla o la configuración rápida de Windows
-PixelPerch's own dock	El propio dock de PixelPerch
+Shore Settings	Configuración de Shore
+Shore Setup	Instalación de Shore
+Shore is removed	Shore se ha quitado
+Shore is running	Shore se está ejecutando
+Shore is still in use: {}	Shore aún está en uso: {}
+Shore is still running and couldn't be closed: {}	Shore sigue en ejecución y no se pudo cerrar: {}
+Shore isn't in that folder any more	Shore ya no está en esa carpeta
+Shore needs Windows 11.	Shore requiere Windows 11.
+Shore's controls on the island, or Windows' quick settings	Los controles de Shore en la isla o la configuración rápida de Windows
+Shore's own dock	El propio dock de Shore
 Popup time	Duración de los avisos
 Popups	Avisos emergentes
 Power and battery	Energía y batería
@@ -390,8 +377,8 @@ Recovery	Recuperación
 Reminder	Recordatorio
 Remote Desktop	Escritorio remoto
 Remove	Quitar
-Remove PixelPerch	Quitar PixelPerch
-Remove PixelPerch from this PC?	¿Quitar PixelPerch de este PC?
+Remove Shore	Quitar Shore
+Remove Shore from this PC?	¿Quitar Shore de este PC?
 Removing. Windows may ask for your permission…	Quitando. Windows puede pedirte permiso…
 Rest the pointer on the island at the top of the screen to open it. It starts with Windows; that and everything else is in its Settings.	Deja el puntero sobre la isla en la parte superior de la pantalla para abrirla. Se inicia con Windows; eso y todo lo demás está en su Configuración.
 Restart	Reiniciar
@@ -426,7 +413,6 @@ Show desktop	Mostrar escritorio
 Show hidden icons	Mostrar iconos ocultos
 Show it	Mostrar
 Show notch	Mostrar muesca
-Show notifications	Mostrar notificaciones
 Show tray icon	Mostrar icono de bandeja
 Showers	Chubascos
 Shows when it's muted or in use; a click opens its settings	Aparece si el micrófono está silenciado o en uso. Haz clic para configurarlo
@@ -446,7 +432,6 @@ Start	Inicio
 Start settings	Configuración de Inicio
 Start with Windows	Iniciar con Windows
 Startup apps	Aplicaciones de arranque
-Startup, updates and where the island shows	Inicio, actualizaciones y dónde aparece la isla
 Sticky keys	Teclas especiales
 Sticky keys aren't available	Las teclas especiales no están disponibles
 Stopped; the rest wasn't converted	Detenido; el resto no se convirtió
@@ -479,7 +464,6 @@ That time is over	Esa hora ya pasó
 The dock sits in the middle of this edge	El dock se sitúa en el centro de este borde
 The last ones show here	Aquí verás tus capturas recientes
 The link didn't answer: check the internet connection, or copy it again.	El vínculo no respondió: comprueba la conexión a Internet o vuelve a copiarlo.
-The notch already shows the time when nothing is playing	La muesca ya muestra la hora cuando no suena nada
 The picture service didn't answer	El servicio de imágenes no respondió
 The shelf is full	El estante está lleno
 The update couldn't be put in place. Nothing has changed.	No se pudo aplicar la actualización. No ha cambiado nada.
@@ -487,7 +471,6 @@ The update is being fetched again	Se está volviendo a descargar la actualizaci�
 The weather service didn't answer	El servicio del tiempo no respondió
 The window couldn't be opened.	No se pudo abrir la ventana.
 Theme	Tema
-Theme, shape and size of the island	Tema, forma y tamaño de la isla
 Themes	Temas
 Themes without an accent of their own use it, and follow when it changes	Los temas sin acento propio lo usan y lo siguen cuando cambia
 Then go to another folder or app and drag them out again	Luego ve a otra carpeta o aplicación y arrástralos fuera
@@ -495,14 +478,13 @@ There is no room for the pictures	No hay espacio para las imágenes
 There is no room to work in	No se pudo crear la carpeta temporal
 There is no update	No hay actualizaciones
 There is no wallpaper of your own to go back to	No hay ningún fondo de pantalla tuyo al que volver
-These never pop up	Las notificaciones de estas apps no se despliegan en la isla
 Thin line	Línea fina
 Thin line thickness	Grosor de la línea fina
 This file can't be made into that format	Este archivo no se puede convertir a ese formato
 This file can't be read: {}	No se puede leer este archivo: {}
 This file couldn't be converted	No se pudo convertir este archivo
 This file isn't whole ({} names)	Este archivo está incompleto ({} nombres)
-This is PixelPerch {}	Esto es PixelPerch {}
+This is Shore {}	Esto es Shore {}
 This is the newest	Es la versión más reciente
 This needs Microsoft Office or LibreOffice	Esto requiere Microsoft Office o LibreOffice
 Thunderstorm	Tormenta
@@ -535,12 +517,10 @@ Unread badges	Distintivos de no leídos
 Until {}	Hasta {}
 Untitled window	Ventana sin título
 Up to 8 calendars can be followed.	Puedes seguir hasta 8 calendarios.
-Update	Actualizar
 Update ready	Actualización lista
 Updated	Actualizado
-Updates	Actualizaciones
 Updates come from the Microsoft Store	Las actualizaciones llegan desde Microsoft Store
-Use PixelPerch's taskbar	Usar la barra de tareas de PixelPerch
+Use Shore's taskbar	Usar la barra de tareas de Shore
 VPN	VPN
 Version {}	Versión {}
 Violet	Violeta
@@ -552,11 +532,10 @@ Wallpaper	Fondo de pantalla
 Wallpapers	Fondos de pantalla
 Weather	Tiempo
 What drops down from the island	Lo que baja desde la isla
-What the closed island shows	Lo que muestra la isla cerrada
 What you copy, kept for later	Lo que copias, guardado para después
 Whatever you start shows up here	Lo que pongas aparece aquí
 When nothing is playing	Cuando no suena nada
-Where PixelPerch goes	Dónde se instala PixelPerch
+Where Shore goes	Dónde se instala Shore
 Where things are kept, and the version	Dónde se guardan las cosas y la versión
 Which monitor shows the island	Qué monitor muestra la isla
 Which tabs the open island has, and their keys	Qué pestañas tiene la isla abierta y sus teclas
@@ -569,7 +548,7 @@ Windows Security	Seguridad de Windows
 Windows Update	Windows Update
 Windows accent colour	Color de énfasis de Windows
 Windows asks for your permission once	Windows te pide permiso una vez
-Windows asks once; PixelPerch then restarts	Windows pregunta una vez; luego PixelPerch se reinicia
+Windows asks once; Shore then restarts	Windows pregunta una vez; luego Shore se reinicia
 Windows behind don't show through; music colours still do	Las ventanas de detrás no se transparentan; los colores de la música sí
 Windows can't read that picture	Windows no puede leer esa imagen
 Windows couldn't join {}	Windows no pudo conectarse a {}
@@ -583,7 +562,6 @@ Windows didn't turn {} on	Windows no activó {}
 Windows has no support for this file's format	Windows no admite el formato de este archivo
 Windows hasn't found your Bluetooth devices. If its own Bluetooth page keeps searching too, Windows can look for the problem.	Windows no ha encontrado tus dispositivos Bluetooth. Si su propia página de Bluetooth también sigue buscando, Windows puede buscar el problema.
 Windows kept {} on	Windows mantuvo {} activado
-Windows notifications in the island	Notificaciones de Windows en la isla
 Windows refused the change	Windows rechazó el cambio
 Windows refused the change ({})	Windows rechazó el cambio ({})
 Windows' folder wasn't found	No se encontró la carpeta de Windows
@@ -683,29 +661,17 @@ Their copies stay out of the history	Lo que copies de estas apps no se guardará
 None. Use the button on a clipboard item to skip its app.	Ninguna. Para excluir una app, usa el botón de uno de sus elementos en el portapapeles.
 Ready to paste; each one is saved in your Screenshots folder too	Listas para pegar; cada una se guarda también en tu carpeta Capturas de pantalla
 Without it, right-click the island for Settings and Quit	Sin él, haz clic derecho en la isla para Configuración y Salir
-AI apps on this PC, a website, or any program	Apps de IA en este PC, un sitio web o cualquier programa
 Add a task, e.g. Pay rent friday	Añade una tarea, p. ej. Pagar el alquiler 18:00
 Add your own	Añadir los tuyos
 Apps show up here once they play something.	Las apps aparecen aquí cuando reproducen algo.
-Assistants	Asistentes
 Automatic	Automático
-Click one to show or hide it in the AI tab	Haz clic en un asistente para mostrarlo u ocultarlo en la pestaña IA
 Click to add	Clic para añadir
-It is in the AI tab already.	Este asistente ya está en la pestaña IA.
 Looking for apps on this PC…	Buscando apps en este PC…
-No AI apps found on this PC.	No se encontraron apps de IA en este PC.
 Nothing to do	Nada pendiente
-Or copy a website's link or a program's path, then press Paste link.	O copia el enlace de un sitio web o la ruta de un programa y pulsa Pegar vínculo.
 Player to follow	Reproductor preferido
-The AI tab is full: hide one to add another.	La pestaña IA está llena. Oculta un asistente para añadir otro.
-The clipboard has no link or program path.	El portapapeles no tiene un enlace ni la ruta de un programa.
 The one playing	En reproducción
 Website	Sitio web
 When several apps have music, the island shows this one	Si varias apps reproducen música, la isla muestra el reproductor elegido
-Which assistants the AI tab shows	Qué asistentes muestra la pestaña IA
-Pop up when Windows' banners are off	Mostrar avisos aunque Windows no muestre banners
-Turn off an app's banners in Windows to see it only here	Desactiva los banners de la app en Windows para ver sus avisos solo en la isla
-Support PixelPerch	Apoyar PixelPerch
 Start on the dock	Inicio en el dock
 Off: the Windows key still opens Start	Desactivado: la tecla Windows sigue abriendo Inicio
 Todo	Tareas

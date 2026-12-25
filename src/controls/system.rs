@@ -55,12 +55,18 @@ pub fn send_keys(keys: &[u16]) {
     }
 }
 
+/// Another program shows what is opened next: it may come to the front for
+/// this click, or it would open behind the window in use.
+pub fn let_come_forward() {
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
 /// Opens a Windows page or flyout (`ms-settings:…`, `ms-availablenetworks:`).
 pub fn open(target: &str) {
     unsafe {
-        // Another program shows the page: it may come to the front for this
-        // click, or it would open behind the window in use.
-        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        let_come_forward();
         ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL);
     }
 }

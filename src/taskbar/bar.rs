@@ -29,9 +29,10 @@ use windows::core::{BOOL, PCWSTR, Result, w};
 use super::geometry::{self, Side};
 use super::hide::{self, Hiding, Place};
 use super::drop;
-use super::layout::{BUTTON_W, Contents, DOCK_PAD, DockParts, TRAY_W, layout_dock, stretch};
+use super::layout::{BUTTON_W, Contents, DOCK_PAD, DockParts, SPLIT_MORE, TRAY_W, layout_dock, split, stretch};
 use super::lens::{GROWTH, Lens};
-use crate::config::{BarShape, Rgba, StartLogo, TaskbarCfg, Theme, VerticalAlign};
+use super::skyline::{self, Ink, Quarter, SKY};
+use crate::config::{BarShape, City, Rgba, StartLogo, TaskbarCfg, Theme, VerticalAlign};
 use crate::controls::panel::{battery_color, battery_glyph};
 use crate::layout::{RectF, RectI};
 use crate::log;
@@ -39,13 +40,20 @@ use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use crate::monitors::MonitorInfo;
 use crate::render::device::RenderDevice;
 use crate::render::island::IslandVisual;
-use crate::render::shoulder::Edge;
+use crate::render::shoulder::{Edge, rounded};
 use crate::ui::painter::{Align, Painter, TextCache, TextStyle, draw_on};
 
-pub const CLASS: PCWSTR = w!("PixelPerchBar");
+pub const CLASS: PCWSTR = w!("ShoreBar");
 
 /// The dock's corner radius (DIP).
-const DOCK_RADIUS: f32 = 14.0;
+const DOCK_RADIUS: f32 = 10.0;
+/// An islet's corners.
+const ISLET_RADIUS: f32 = 10.0;
+/// The Start button on an islet: a tile of its own colour among the apps.
+const START_TILE: f32 = 36.0;
+const START_RADIUS: f32 = 8.0;
+/// A lit window of the skyline.
+const WINDOW: f32 = 1.6;
 /// A notch dock's curved shoulders where it meets the screen edge (DIP).
 const SHOULDER: f32 = 10.0;
 
@@ -75,6 +83,9 @@ const HOVER_ALPHA: u8 = 0x1A;
 const RIM: Rgba = Rgba(0xFF, 0xFF, 0xFF, 0x1A);
 const LINE_H: f32 = 16.0;
 const TEXT_SIZE: f32 = 12.0;
+/// The clock: the time a little larger, and the room between its two boxes.
+const CLOCK_TIME_SIZE: f32 = 15.0;
+const CLOCK_BOX_GAP: f32 = 4.0;
 /// The network's speed, always showing: two short lines.
 const SPEED_TEXT: f32 = 11.0;
 /// The widest the speed gets, "↓ 99.9M", at SPEED_TEXT.
@@ -314,6 +325,11 @@ pub struct Bar {
     pub full: bool,
     /// Down a side: icons start at the top rather than being centred.
     top: bool,
+    /// Made of islets (see `layout::split`): floating, and not full width.
+    islets: bool,
+    /// Whose skyline its islets carry where one can stand (see `sky_of`);
+    /// none is the classic, straight edge.
+    pub city: Option<City>,
 }
 
 fn register_class() {
@@ -340,7 +356,7 @@ fn create_window(r: RectI) -> Result<HWND> {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
             CLASS,
-            w!("PixelPerch taskbar"),
+            w!("Shore taskbar"),
             WS_POPUP,
             r.left,
             r.top,
@@ -417,6 +433,19 @@ fn flat(full: bool, gap: f32) -> (f32, f32) {
     if full { (0.0, 0.0) } else { (gap, DOCK_RADIUS) }
 }
 
+/// Room over the dock for the skyline (DIP): only while its islets float at
+/// the bottom, where a city can stand.
+fn sky_of(skyline: bool, islets: bool, full: bool, side: Side, scale: f32) -> f32 {
+    if skyline && islets && !full && side == Side::Bottom { whole_px_dip(SKY, scale) } else { 0.0 }
+}
+
+/// What the glass of the islets is cut to, in the pieces' own units: with a
+/// `city`, to its skyline.
+fn outlines(pieces: &[RectF], radius: f32, city: Option<City>) -> Vec<Vec<Vector2>> {
+    let of = |(i, r): (usize, &RectF)| city.map_or_else(|| rounded(*r, radius), |c| skyline::outline(*r, radius, Quarter::of(c, i)));
+    pieces.iter().enumerate().map(of).collect()
+}
+
 /// `dock` in the window's own coordinates, for the window's region: the
 /// pointer beside the dock goes to what is under it.
 fn region_in(dock: RectI, window: RectI) -> RectI {
@@ -425,14 +454,16 @@ fn region_in(dock: RectI, window: RectI) -> RectI {
 
 impl Bar {
     /// A dock on `side` of `mon`. It shows on its first draw.
-    pub fn new(dev: &RenderDevice, mon: &MonitorInfo, cfg: &TaskbarCfg, side: Side) -> Result<Bar> {
+    pub fn new(dev: &RenderDevice, mon: &MonitorInfo, cfg: &TaskbarCfg, city: Option<City>, side: Side) -> Result<Bar> {
         let (thick, gap) = (cfg.height_dip(), cfg.gap_dip());
         let notch = cfg.shape == BarShape::Notch;
         let hang = notch.then(|| edge_of(side));
         let full = cfg.width == crate::config::BarWidth::Full;
         let top = cfg.vertical_align == VerticalAlign::Top;
         let (edge, _) = flat(full, gap);
-        let area = geometry::reserve_rect(mon.rect, mon.scale, thick + rest_swell(), edge, side);
+        let islets = !notch && !full;
+        let sky = sky_of(city.is_some(), islets, full, side, mon.scale);
+        let area = geometry::reserve_rect(mon.rect, mon.scale, thick + rest_swell() + sky, edge, side);
         let first = geometry::dock_rect(area, mon.scale, thick, edge, thick, side, top);
         let hwnd = create_window(first)?;
         let visual = match IslandVisual::new(dev, hwnd) {
@@ -474,6 +505,8 @@ impl Bar {
             hang,
             full,
             top,
+            islets,
+            city,
         };
         bar.place(dev)?;
         drop::accept(hwnd);
@@ -484,7 +517,7 @@ impl Bar {
     /// change) and puts a drawn dock back in the middle of it.
     pub fn place(&mut self, dev: &RenderDevice) -> Result<()> {
         let s = self.monitor.scale;
-        self.area = geometry::reserve_rect(self.monitor.rect, s, self.thick + rest_swell(), self.edge_gap(), self.side);
+        self.area = geometry::reserve_rect(self.monitor.rect, s, self.thick + rest_swell() + self.sky(), self.edge_gap(), self.side);
         // One surface big enough for any size the dock can take.
         let more = (Lens::full(0.0).swell() * s).ceil();
         let (mw, mh) = if self.side.is_vertical() { (more, 0.0) } else { (0.0, more) };
@@ -500,7 +533,7 @@ impl Bar {
 
     /// Where a dock with contents `len` long goes, swollen by `swell` (DIP).
     fn dock_for(&self, len: f32, swell: f32) -> RectI {
-        geometry::dock_rect(self.area, self.monitor.scale, self.thick + swell, self.edge_gap(), self.dock_len(len), self.side, self.top)
+        geometry::dock_rect(self.area, self.monitor.scale, self.thick + swell + self.sky(), self.edge_gap(), self.dock_len(len), self.side, self.top)
     }
 
     /// Between the dock and the screen's edge (DIP): none while full width.
@@ -508,7 +541,26 @@ impl Bar {
         flat(self.full, self.gap).0
     }
 
+    /// The city whose skyline it shows now, if any.
+    fn shown_city(&self) -> Option<City> {
+        self.city.filter(|_| self.sky() > 0.0)
+    }
+
+    /// Room for the skyline over its body (DIP).
+    fn sky(&self) -> f32 {
+        sky_of(self.city.is_some(), self.islets, self.full, self.side, self.monitor.scale)
+    }
+
+    /// The corners of the whole dock's own shape (px). Under a skyline the
+    /// islets' outlines do it all, and round corners would cut the houses.
+    fn shape_radius_px(&self) -> f32 {
+        if self.sky() > 0.0 { 0.0 } else { self.radius_px() }
+    }
+
     fn radius_dip(&self) -> f32 {
+        if self.islets {
+            return ISLET_RADIUS;
+        }
         flat(self.full, self.gap).1
     }
 
@@ -531,9 +583,10 @@ impl Bar {
         len + 2.0 * self.shoulder()
     }
 
-    /// Where the body (the buttons' strip) starts inside the dock (DIP).
+    /// Where the body (the buttons' strip) starts inside the dock (DIP): past
+    /// a notch's shoulder, or under the skyline.
     fn body_start(&self) -> (f32, f32) {
-        if self.side.is_vertical() { (0.0, self.shoulder()) } else { (self.shoulder(), 0.0) }
+        if self.side.is_vertical() { (0.0, self.shoulder()) } else { (self.shoulder(), self.sky()) }
     }
 
     /// Moves the window to the dock's place `r`: a strip along the screen's
@@ -571,7 +624,7 @@ impl Bar {
         }
         self.dock = Some(dock);
         self.shrinking = false;
-        let (r, sh) = (self.radius_px(), self.shoulder_px());
+        let (r, sh) = (self.shape_radius_px(), self.shoulder_px());
         self.visual.set_shape(size_of_rect(dock), offset_in(dock, self.rect), r, self.hang, sh, false)?;
         self.clip(Some(dock));
         Ok(())
@@ -605,7 +658,7 @@ impl Bar {
 
     /// From its place to just past its edge (px).
     fn way_out(&self) -> Vector2 {
-        let t = ((self.thick + self.edge_gap()) * self.monitor.scale).ceil();
+        let t = ((self.thick + self.sky() + self.edge_gap()) * self.monitor.scale).ceil();
         match self.side {
             Side::Left => Vector2 { x: -t, y: 0.0 },
             Side::Right => Vector2 { x: t, y: 0.0 },
@@ -645,7 +698,7 @@ impl Bar {
         self.dock = Some(dock);
         self.shrinking = false;
         self.set_window(dock)?;
-        let (r, sh) = (self.radius_px(), self.shoulder_px());
+        let (r, sh) = (self.shape_radius_px(), self.shoulder_px());
         self.visual.set_shape(size_of_rect(dock), ZERO, r, self.hang, sh, false)
     }
 
@@ -656,7 +709,7 @@ impl Bar {
             return Ok(());
         }
         self.dock = Some(dock);
-        let (r, hang, sh) = (self.radius_px(), self.hang, self.shoulder_px());
+        let (r, hang, sh) = (self.shape_radius_px(), self.hang, self.shoulder_px());
         if contains(self.rect, dock) {
             self.shrinking = true;
             // Growing back inside a window kept larger: all of it again.
@@ -735,7 +788,9 @@ impl Bar {
             desktop: scene.desktop,
         };
         let swell = rest_swell() + bump(&self.lens);
-        let parts = layout_dock(self.thick + swell, span, vertical, contents, BUTTON_W * self.icons);
+        let most = if self.islets { span - SPLIT_MORE } else { span };
+        let parts = layout_dock(self.thick + swell, most, vertical, contents, BUTTON_W * self.icons);
+        let parts = if self.islets { split(&parts, vertical) } else { parts };
         let parts = if self.full { stretch(&parts, span, vertical, self.top) } else { parts };
         let dock = self.dock_for(parts.len, swell);
         let rest = self.dock_for(parts.len, rest_swell());
@@ -751,6 +806,15 @@ impl Bar {
         let (dx, dy) = self.body_start();
         self.parts = parts.moved(at.x / s + dx, at.y / s + dy);
         self.hits = hits_of(&self.parts);
+        if self.islets {
+            let mut glass = outlines(&self.parts.pieces, self.radius_dip(), self.shown_city());
+            for v in glass.iter_mut().flatten() {
+                *v = Vector2 { x: v.x * s, y: v.y * s };
+            }
+            if let Err(e) = self.visual.set_outlines(glass, size_of_rect(self.rect)) {
+                log::debug(&format!("taskbar islets failed: {e}"));
+            }
+        }
     }
 
     /// Puts the dock on `dock` at once, in a window with room for all it
@@ -767,7 +831,7 @@ impl Bar {
         } else {
             self.clip(None);
         }
-        let (r, sh) = (self.radius_px(), self.shoulder_px());
+        let (r, sh) = (self.shape_radius_px(), self.shoulder_px());
         self.visual.set_shape(size_of_rect(dock), offset_in(dock, window), r, self.hang, sh, false)
     }
 
@@ -777,13 +841,14 @@ impl Bar {
         let s = self.monitor.scale;
         let at = offset_in(dock, self.rect);
         let (dx, dy) = self.body_start();
+        let vertical = self.side.is_vertical();
         let body = RectF {
             x: at.x / s + dx,
             y: at.y / s + dy,
             w: dock.width() as f32 / s - 2.0 * dx,
-            h: dock.height() as f32 / s - 2.0 * dy,
+            h: dock.height() as f32 / s - if vertical { 2.0 * dy } else { dy },
         };
-        let look = Look { theme, side: self.side, lens: self.lens, hair: 1.0 / s, icons: self.icons, radius: self.radius_dip() };
+        let look = Look { theme, side: self.side, lens: self.lens, hair: 1.0 / s, icons: self.icons, radius: self.radius_dip(), city: self.shown_city() };
         let res = draw_on(self.visual.content_surface(), &dev.dwrite, text, theme, s, |p| paint(p, &self.parts, body, scene, &look));
         if let Err(e) = res {
             log::debug(&format!("taskbar draw failed: {e}"));
@@ -800,7 +865,7 @@ impl Bar {
         let cell = part.and_then(|hv| self.hits.iter().find(|(_, h)| *h == hv)).map(|(r, hit)| {
             let cell = match full {
                 Some(t) if vertical => RectF { x: 0.0, w: t, ..*r },
-                Some(t) => RectF { y: 0.0, h: t, ..*r },
+                Some(t) => RectF { y: self.sky(), h: t, ..*r },
                 None => *r,
             };
             let app = matches!(hit, BarHit::Start | BarHit::Search | BarHit::Task(_));
@@ -827,10 +892,12 @@ impl Bar {
         hit_at(&self.hits, x_px as f32 / s, y_px as f32 / s)
     }
 
-    /// Where a part is on screen (physical px).
+    /// Where a part is on screen (physical px), with the sky over it: what
+    /// opens from it opens above the skyline.
     pub fn part_on_screen(&self, part: BarHit) -> Option<RectI> {
         let (r, _) = self.hits.iter().find(|(_, h)| *h == part)?;
-        Some(cell_on_screen(self.laid, *r, self.monitor.scale))
+        let sky = self.sky();
+        Some(cell_on_screen(self.laid, RectF { y: r.y - sky, h: r.h + sky, ..*r }, self.monitor.scale))
     }
 
     /// How many apps have a button; the rest are under "more".
@@ -968,6 +1035,8 @@ struct Look<'a> {
     icons: f32,
     /// Its corners (DIP): square while it lies flat.
     radius: f32,
+    /// Whose skyline stands on it.
+    city: Option<City>,
 }
 
 impl Look<'_> {
@@ -978,14 +1047,68 @@ impl Look<'_> {
     }
 }
 
+/// How strong the light along the roofs is.
+const ROOFLINE: u8 = 0x9C;
+
+/// What the glass can't show of the skyline over `piece`: its light along the
+/// roofs, what is too thin or coloured, and a few lit windows.
+fn city(p: &mut Painter, piece: RectF, quarter: Quarter, accent: Rgba, look: &Look) {
+    let (lit, dark) = (Vector2 { x: piece.x, y: piece.y }, Vector2 { x: piece.x, y: piece.y + look.radius });
+    // In the accent: over a photo of the city at night dark glass alone is lost.
+    p.fading_stroke(&skyline::rim(piece, look.radius, quarter), look.hair, Rgba(accent.0, accent.1, accent.2, ROOFLINE), lit, dark);
+    let colour = |ink| ink_of(ink, look.theme.tint, accent);
+    for s in skyline::details(piece, quarter) {
+        match s.width {
+            Some(width) => p.stroke(&s.pts, width, colour(s.ink)),
+            None => p.fill_polygon(&s.pts, colour(s.ink)),
+        }
+    }
+    for (w, ink) in skyline::lights(piece, quarter) {
+        let c = colour(ink);
+        p.round_rect(RectF { x: w.x - WINDOW / 2.0, y: w.y - WINDOW / 2.0, w: WINDOW, h: WINDOW }, 0.3, Rgba(c.0, c.1, c.2, 0xB0));
+    }
+}
+
+/// The New Year's lights: gold, red, green and blue.
+const PARTY: [Rgba; 4] = [Rgba(0xFF, 0xD7, 0x7A, 0xFF), Rgba(0xFF, 0x7B, 0x6E, 0xFF), Rgba(0x8D, 0xE3, 0x9B, 0xFF), Rgba(0x8C, 0xC8, 0xFF, 0xFF)];
+
+fn ink_of(ink: Ink, tint: Rgba, accent: Rgba) -> Rgba {
+    match ink {
+        Ink::Glass => Rgba(tint.0, tint.1, tint.2, 0xFF),
+        Ink::Accent => Rgba(accent.0, accent.1, accent.2, 0xFF),
+        Ink::Faint => Rgba(accent.0, accent.1, accent.2, 0x96),
+        Ink::Dark => Rgba(0x00, 0x00, 0x00, 0x55),
+        Ink::Snow => Rgba(0xFF, 0xFF, 0xFF, 0xD7),
+        Ink::Party(i) => PARTY[i % PARTY.len()],
+    }
+}
+
 fn paint(p: &mut Painter, parts: &DockParts, body: RectF, scene: &BarScene, look: &Look) {
     let (theme, side, hair) = (look.theme, look.side, look.hair);
     // The glass catches the light on the side facing the middle of the
     // screen; the light follows the corners round and dies away there.
-    let (lit, dark) = (rim_point(body, 0.0, 0.0, side), rim_point(body, look.radius, 0.0, side));
-    p.fading_stroke(&rim_path(body, look.radius, hair / 2.0, side), hair, RIM, lit, dark);
+    let islets = !parts.pieces.is_empty();
+    let whole = [body];
+    for (i, piece) in if islets { &parts.pieces[..] } else { &whole[..] }.iter().enumerate() {
+        if let Some(c) = look.city {
+            city(p, *piece, Quarter::of(c, i), scene.accent, look);
+            continue;
+        }
+        let (lit, dark) = (rim_point(*piece, 0.0, 0.0, side), rim_point(*piece, look.radius, 0.0, side));
+        p.fading_stroke(&rim_path(*piece, look.radius, hair / 2.0, side), hair, RIM, lit, dark);
+    }
     if has_room(parts.start) {
-        windows_logo(p, parts.start, logo_colours(scene.start_logo, scene.accent), look.zoom(parts.start));
+        let colours = if islets && scene.start_logo == StartLogo::Accent {
+            let c = parts.start;
+            let across = if side.is_vertical() { c.w } else { c.h };
+            let along = if side.is_vertical() { c.h } else { c.w };
+            let size = START_TILE.min(across - 2.0 * HIGHLIGHT_EDGE).min(along - HIGHLIGHT_APART);
+            p.round_rect(centred(c, size), START_RADIUS, scene.accent);
+            [crate::ui::nav::ink_on(scene.accent); 4]
+        } else {
+            logo_colours(scene.start_logo, scene.accent)
+        };
+        windows_logo(p, parts.start, colours, look.zoom(parts.start));
     }
     if let Some(cell) = parts.search {
         p.icon(GLYPH_SEARCH, cell, SEARCH_ICON * look.zoom(cell), theme.text);
@@ -1260,12 +1383,40 @@ fn net_speed(p: &mut Painter, cell: RectF, icon: Option<(char, Rgba)>, rates: (f
     p.text(&up, RectF { y: mid, h: line, ..rest }, &TextStyle { color: theme.subtext, ..st.clone() });
 }
 
+/// The date and the time, each in a box of the same size: side by side
+/// along a bar, one over the other down a side.
 fn clock(p: &mut Painter, cell: RectF, theme: &Theme, (time, date): &(String, String)) {
-    let st = TextStyle { size: TEXT_SIZE, color: theme.text, align: Align::Center, ..TextStyle::default() };
-    let sub = TextStyle { color: theme.subtext, ..st.clone() };
-    let mid = cell.y + cell.h / 2.0;
-    p.text(time, RectF { y: mid - LINE_H, h: LINE_H, ..cell }, &st);
-    p.text(date, RectF { y: mid, h: LINE_H, ..cell }, &sub);
+    let fill = Rgba(theme.text.0, theme.text.1, theme.text.2, 0x1F);
+    let along = cell.w > cell.h;
+    let gap = CLOCK_BOX_GAP;
+    let (a, b) = if along {
+        let h = (cell.h * 0.6).clamp(18.0, 36.0);
+        let w = (cell.w - gap) / 2.0 - 2.0;
+        let y = cell.y + (cell.h - h) / 2.0;
+        (RectF { x: cell.x + 2.0, y, w, h }, RectF { x: cell.x + 2.0 + w + gap, y, w, h })
+    } else {
+        let w = cell.w - 6.0;
+        let h = ((cell.h - gap) / 2.0 - 1.0).max(12.0);
+        let x = cell.x + 3.0;
+        (RectF { x, y: cell.y + 1.0, w, h }, RectF { x, y: cell.y + 1.0 + h + gap, w, h })
+    };
+    let big = if along { CLOCK_TIME_SIZE } else { TEXT_SIZE };
+    let st = TextStyle { size: big, weight: 600, color: theme.text, align: Align::Center, ..TextStyle::default() };
+    let sub = TextStyle { size: TEXT_SIZE, weight: 400, color: theme.subtext, ..st.clone() };
+    // Smaller when a language's words are longer than the box.
+    let fit = |p: &mut Painter, s: &str, st: TextStyle, w: f32| {
+        let room = w - 8.0;
+        let need = p.text_width(s, &st);
+        if need > room && need > 0.0 { TextStyle { size: (st.size * room / need).max(8.0), ..st } } else { st }
+    };
+    let (date_st, time_st) = (fit(p, date, sub, a.w), fit(p, time, st, b.w));
+    // Along a bar the date comes first; down a side the time is on top.
+    let (date_box, time_box) = if along { (a, b) } else { (b, a) };
+    for r in [date_box, time_box] {
+        p.round_rect(r, r.h / 2.0, fill);
+    }
+    p.text(date, date_box, &date_st);
+    p.text(time, time_box, &time_st);
 }
 
 #[cfg(test)]
@@ -1289,6 +1440,15 @@ mod tests {
     fn a_full_width_dock_lies_flat_on_the_edge_with_square_corners() {
         assert_eq!(flat(true, 8.0), (0.0, 0.0), "like Windows' own taskbar (#37)");
         assert_eq!(flat(false, 8.0), (8.0, DOCK_RADIUS));
+    }
+
+    #[test]
+    fn the_skyline_stands_only_on_islets_at_the_bottom() {
+        assert_eq!(sky_of(true, true, false, Side::Bottom, 1.0), SKY);
+        assert_eq!(sky_of(true, true, false, Side::Bottom, 1.25) * 1.25, (SKY * 1.25).round(), "whole pixels");
+        for (on, islets, full, side) in [(false, true, false, Side::Bottom), (true, false, false, Side::Bottom), (true, true, true, Side::Bottom), (true, true, false, Side::Top), (true, true, false, Side::Left)] {
+            assert_eq!(sky_of(on, islets, full, side, 1.0), 0.0);
+        }
     }
 
     #[test]
@@ -1552,8 +1712,8 @@ mod tests {
 
     const THICK: f32 = 48.0;
 
-    /// The dock with made-up apps, at the bottom of `h` DIP.
-    fn picture(name: &str, h: f32, lens: impl Fn(f32) -> Lens) {
+    /// Made-up apps and states.
+    fn made_up(p: &mut Painter) -> BarScene {
         use crate::ui::painter::shot;
         let app = |p: &mut Painter, glyph, c, (running, active), badge: Option<&str>| TaskCell {
             icon: Some(shot::app_icon(p, 40, glyph, c)),
@@ -1563,12 +1723,7 @@ mod tests {
             active,
             flashing: false,
         };
-        let contents = Contents { no_start: false, search: true, tasks: 8, tray: 0, chevron: true, mic: true, lang: true, net: true, sound: false, net_speed: true, quick: false, battery: true, clock: true, desktop: true };
-        let w = layout_dock(THICK, 1200.0, false, contents, BUTTON_W).len.ceil();
-        let lens = lens(w);
-        let thick = THICK + lens.swell();
-        let parts = layout_dock(thick, 1200.0, false, contents, BUTTON_W).moved(0.0, h - thick);
-        shot::clear(name, w as u32, h as u32, |p| {
+        {
             let tasks = vec![
                 app(p, '\u{E8B7}', Rgba(0xEA, 0xB3, 0x08, 0xFF), (true, false), None),
                 app(p, '\u{E774}', Rgba(0x3B, 0x82, 0xF6, 0xFF), (true, true), None),
@@ -1580,7 +1735,7 @@ mod tests {
                 app(p, '\u{E7FC}', Rgba(0x22, 0xC5, 0x5E, 0xFF), (false, false), None),
             ];
             let theme = Theme::default();
-            let scene = BarScene {
+            BarScene {
                 clock: Some(super::super::clock::clock_text()),
                 accent: theme.accent,
                 hover: None,
@@ -1599,8 +1754,79 @@ mod tests {
                 chevron: Some(false),
                 desktop: true,
                 desktop_line: true,
-            };
-            let look = Look { theme: &theme, side: Side::Bottom, lens, hair: 0.5, icons: 1.0, radius: DOCK_RADIUS };
+            }
+        }
+    }
+
+    /// The dock as islets, glass and all, for the README's desktop.
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_dock() {
+        use crate::i18n::made_up as word;
+        use crate::ui::painter::shot;
+        crate::i18n::set_for_pictures();
+        const ICONS: f32 = 1.2;
+        let contents = Contents { tasks: 8, net: true, sound: true, battery: true, clock: true, ..Contents::default() };
+        for (name, side) in [("shore-dock", Side::Bottom), ("shore-dock-side", Side::Left)] {
+            let vertical = side.is_vertical();
+            let parts = split(&layout_dock(60.0, 1400.0, vertical, contents, BUTTON_W * ICONS), vertical);
+            let city = (side == Side::Bottom).then_some(City::NewYork);
+            let sky = if city.is_some() { SKY } else { 0.0 };
+            let parts = parts.moved(0.0, sky);
+            let (w, h) = if vertical { (60.0, parts.len) } else { (parts.len, 60.0 + sky) };
+            shot::clear(name, w.ceil() as u32, h.ceil() as u32, |p| {
+                let theme = crate::config::shore_theme();
+                let scene = BarScene { accent: theme.accent, clock: Some(("10:24".into(), word("23 Ara Çar", "Wed 23 Dec").into())), ..made_up(p) };
+                for piece in outlines(&parts.pieces, ISLET_RADIUS, city) {
+                    p.fill_polygon(&piece, theme.tint);
+                }
+                let look = Look { theme: &theme, side, lens: Lens::default(), hair: 0.5, icons: ICONS, radius: ISLET_RADIUS, city };
+                paint(p, &parts, RectF { x: 0.0, y: sky, w, h: h - sky }, &scene, &look);
+            });
+        }
+    }
+
+    /// The dock of every city in its own colours.
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_cities() {
+        use crate::i18n::made_up as word;
+        use crate::ui::painter::shot;
+        crate::i18n::set_for_pictures();
+        const ICONS: f32 = 1.2;
+        let contents = Contents { tasks: 6, net: true, sound: true, battery: true, clock: true, ..Contents::default() };
+        let themes = crate::config::Config::default().themes;
+        let towns = themes.iter().filter(|(n, t)| crate::config::is_city_theme(n, t)).map(|(n, t)| (format!("city-{n}"), t, t.city));
+        // And the classic edge, and one city in the colours of another theme.
+        let more = [("classic", "shore", None), ("classic-istanbul", "istanbul", None), ("mixed", "sunset", Some(City::Istanbul)), ("mixed-light", "light", Some(City::Paris))];
+        let more = more.map(|(n, theme, city)| (n.to_string(), &themes[theme], city));
+        for (name, theme, city) in towns.chain(more) {
+            let sky = if city.is_some() { SKY } else { 0.0 };
+            let parts = split(&layout_dock(60.0, 1400.0, false, contents, BUTTON_W * ICONS), false).moved(0.0, sky);
+            let (w, h) = (parts.len, 60.0 + sky);
+            shot::clear(&format!("shore-{name}"), w.ceil() as u32, h.ceil() as u32, |p| {
+                let scene = BarScene { accent: theme.accent, clock: Some(("10:24".into(), word("31 Ara Per", "Thu 31 Dec").into())), ..made_up(p) };
+                for piece in outlines(&parts.pieces, ISLET_RADIUS, city) {
+                    p.fill_polygon(&piece, theme.tint);
+                }
+                let look = Look { theme, side: Side::Bottom, lens: Lens::default(), hair: 0.5, icons: ICONS, radius: ISLET_RADIUS, city };
+                paint(p, &parts, RectF { x: 0.0, y: sky, w, h: h - sky }, &scene, &look);
+            });
+        }
+    }
+
+    /// The dock with made-up apps, at the bottom of `h` DIP.
+    fn picture(name: &str, h: f32, lens: impl Fn(f32) -> Lens) {
+        use crate::ui::painter::shot;
+        let contents = Contents { no_start: false, search: true, tasks: 8, tray: 0, chevron: true, mic: true, lang: true, net: true, sound: false, net_speed: true, quick: false, battery: true, clock: true, desktop: true };
+        let w = layout_dock(THICK, 1200.0, false, contents, BUTTON_W).len.ceil();
+        let lens = lens(w);
+        let thick = THICK + lens.swell();
+        let parts = layout_dock(thick, 1200.0, false, contents, BUTTON_W).moved(0.0, h - thick);
+        shot::clear(name, w as u32, h as u32, |p| {
+            let theme = Theme::default();
+            let scene = made_up(p);
+            let look = Look { theme: &theme, side: Side::Bottom, lens, hair: 0.5, icons: 1.0, radius: DOCK_RADIUS, city: None };
             paint(p, &parts, RectF { x: 0.0, y: h - thick, w, h: thick }, &scene, &look);
         });
     }

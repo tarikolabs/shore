@@ -7,18 +7,20 @@ use std::f32::consts::FRAC_PI_2;
 
 use windows::Foundation::Numerics::Vector2;
 use windows::Graphics::{IGeometrySource2D, IGeometrySource2D_Impl};
-use windows::UI::Composition::{CompositionBrush, CompositionPath, Compositor, ContainerVisual, SpriteVisual};
+use windows::UI::Composition::{CompositionBrush, CompositionGeometricClip, CompositionPath, Compositor, ContainerVisual, SpriteVisual};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED};
 use windows::Win32::Graphics::Direct2D::{ID2D1Factory, ID2D1Factory1, ID2D1Geometry};
 use windows::Win32::System::WinRT::Graphics::Direct2D::{IGeometrySource2DInterop, IGeometrySource2DInterop_Impl};
 use windows::core::{HSTRING, Interface, Ref, Result, implement};
+
+use crate::layout::RectF;
 
 /// Hands a closed polygon to the compositor as a D2D geometry
 /// (CompositionPath needs this); rebuilt on whichever factory it asks for.
 #[implement(IGeometrySource2D, IGeometrySource2DInterop)]
 struct GeometrySource {
     geo: ID2D1Geometry,
-    pts: Vec<Vector2>,
+    figures: Vec<Vec<Vector2>>,
 }
 
 impl IGeometrySource2D_Impl for GeometrySource_Impl {}
@@ -30,17 +32,19 @@ impl IGeometrySource2DInterop_Impl for GeometrySource_Impl {
 
     fn TryGetGeometryUsingFactory(&self, factory: Ref<ID2D1Factory>) -> Result<ID2D1Geometry> {
         let f = factory.ok()?;
-        polygon(f, &self.pts)
+        polygons(f, &self.figures)
     }
 }
 
-fn polygon(factory: &ID2D1Factory, pts: &[Vector2]) -> Result<ID2D1Geometry> {
+fn polygons(factory: &ID2D1Factory, figures: &[Vec<Vector2>]) -> Result<ID2D1Geometry> {
     unsafe {
         let geo = factory.CreatePathGeometry()?;
         let sink = geo.Open()?;
-        sink.BeginFigure(pts[0], D2D1_FIGURE_BEGIN_FILLED);
-        sink.AddLines(&pts[1..]);
-        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        for pts in figures.iter().filter(|p| p.len() > 2) {
+            sink.BeginFigure(pts[0], D2D1_FIGURE_BEGIN_FILLED);
+            sink.AddLines(&pts[1..]);
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+        }
         sink.Close()?;
         geo.cast()
     }
@@ -111,10 +115,25 @@ pub fn body_clip(hang: Option<Edge>, size: Vector2, radius: f32, shoulder: f32) 
     }
 }
 
-fn path(factory: &ID2D1Factory1, pts: &[Vector2]) -> Result<CompositionPath> {
-    let geo = polygon(&factory.cast()?, pts)?;
-    let source: IGeometrySource2D = GeometrySource { geo, pts: pts.to_vec() }.into();
+fn path(factory: &ID2D1Factory1, figures: Vec<Vec<Vector2>>) -> Result<CompositionPath> {
+    let geo = polygons(&factory.cast()?, &figures)?;
+    let source: IGeometrySource2D = GeometrySource { geo, figures }.into();
     CompositionPath::Create(&source)
+}
+
+/// The outline of `r` with round corners.
+pub fn rounded(r: RectF, radius: f32) -> Vec<Vector2> {
+    const ARC_STEPS: usize = 24;
+    let c = radius.min(r.w / 2.0).min(r.h / 2.0).max(0.0);
+    // Clockwise from the top left corner: each one's centre and first angle.
+    let corners = [(r.x + c, r.y + c, 2.0), (r.x + r.w - c, r.y + c, 3.0), (r.x + r.w - c, r.y + r.h - c, 0.0), (r.x + c, r.y + r.h - c, 1.0)];
+    let arc = |(cx, cy, quarter): (f32, f32, f32)| {
+        (0..=ARC_STEPS).map(move |i| {
+            let t = FRAC_PI_2 * (quarter + i as f32 / ARC_STEPS as f32);
+            Vector2 { x: cx + c * t.cos(), y: cy + c * t.sin() }
+        })
+    };
+    corners.into_iter().flat_map(arc).collect()
 }
 
 struct Piece {
@@ -149,6 +168,12 @@ impl Shoulders {
         Ok(Self { c: c.clone(), factory: factory.clone(), island: island.clone(), pieces: [piece()?, piece()?], size_px: 0.0, edge: Edge::Top })
     }
 
+    /// A clip that lets only what is inside the `outlines` (px) through.
+    pub fn outlines_clip(&self, outlines: &[Vec<Vector2>]) -> Result<CompositionGeometricClip> {
+        let outline = path(&self.factory, outlines.to_vec())?;
+        self.c.CreateGeometricClipWithGeometry(&self.c.CreatePathGeometryWithPath(&outline)?)
+    }
+
     pub fn set_brushes(&self, backdrop: &CompositionBrush, tint: Option<&CompositionBrush>) -> Result<()> {
         for p in &self.pieces {
             p.backdrop.SetBrush(backdrop)?;
@@ -173,7 +198,7 @@ impl Shoulders {
             for (i, p) in self.pieces.iter().enumerate() {
                 let first = i == 0;
                 p.root.SetSize(Vector2 { x: s, y: s })?;
-                let geo = self.c.CreatePathGeometryWithPath(&path(&self.factory, &shoulder_piece(edge, s, first))?)?;
+                let geo = self.c.CreatePathGeometryWithPath(&path(&self.factory, vec![shoulder_piece(edge, s, first)])?)?;
                 p.root.SetClip(&self.c.CreateGeometricClipWithGeometry(&geo)?)?;
                 let (ax, ay) = shoulder_corner(edge, first);
                 let a = self.c.CreateExpressionAnimationWithExpression(&HSTRING::from(EXPR))?;
@@ -208,6 +233,17 @@ mod tests {
         let d = (mid.x * mid.x + (mid.y - 10.0) * (mid.y - 10.0)).sqrt();
         assert!((d - 10.0).abs() < 0.01, "{d}");
         assert!(p.iter().all(|v| (0.0..=10.0).contains(&v.x) && (0.0..=10.0).contains(&v.y)));
+    }
+
+    #[test]
+    fn a_rounded_outline_touches_all_four_sides_and_no_corner() {
+        let r = RectF { x: 10.0, y: 20.0, w: 100.0, h: 60.0 };
+        let p = rounded(r, 99.0);
+        let most = |f: fn(&Vector2) -> f32| p.iter().map(f).fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v), b.max(v)));
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+        assert!(near(most(|v| v.x), (10.0, 110.0)) && near(most(|v| v.y), (20.0, 80.0)));
+        // A pill: its ends are half circles, 30 from their centres.
+        assert!(p.iter().filter(|v| v.x < 40.0).all(|v| on_circle(*v, 40.0, 50.0, 30.0)));
     }
 
     fn on_circle(p: Vector2, cx: f32, cy: f32, r: f32) -> bool {

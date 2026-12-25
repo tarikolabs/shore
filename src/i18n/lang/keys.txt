@@ -5,38 +5,46 @@
 7 days
 A note before events
 A thin strip at the end of the dock
-AI
-AI apps on this PC, a website, or any program
 About this PC
 Accent colour
 Accessibility
 Activation
+Ada or PixelPerch is running. Close it first: both take the place of Windows' taskbar.
 Add a reminder, e.g. Meeting 15:30
 Add a task, e.g. Pay rent friday
 Add a time, like 6pm or tomorrow
+Add app
+Add your language in Windows' Settings
 Add your own
+Add your own first, then choose them here.
+Add {} text recognition in Windows' Settings
 Airplane mode
 All
 All apps
 All day
+All screens
 Allow it in Windows Settings › Privacy & security › Notifications
 Alt+Space
 Always
 Animation speed
-Anime
 App
 Appearance
+Apps
 Apps listed in the Task Manager tab
 Apps not kept
 Apps on each screen
+Apps on this PC, a website, a program, a file or a folder
 Apps show up here once they play something.
 Apps, Windows settings and your files, by name
 Area
-Assistants
+Asking…
+Asr
 Auto
 Auto-hide
 Automatic
+Back to mine
 Background
+Barcelona
 Battery opens
 Behaviour
 Black
@@ -58,20 +66,27 @@ Can't be read
 Cancel
 Caps Lock
 Cast
+Central bank, {}
 Centred
 Change
+Changing the desktop's picture…
 Changing…
 Check for updates
+Check the number
 Checking the link…
 Choose files
+Cities
 City
+Classic
+Classic is a straight edge. Each goes with the colours of any theme.
 Clear
 Clear all
 Clear all?
 Clear sky
 Clear unpinned?
 Clear?
-Click one to show or hide it in the AI tab
+Click again to restart the PC
+Click again to shut the PC down
 Click to add
 Clicking an item also pastes it where you were typing
 Clipboard
@@ -93,13 +108,16 @@ Closing…
 Cloudy
 Color filters
 Colors
-Colours of the island
+Colours of the island and the dock
+Commemoration of Atatürk, Youth and Sports Day
 Connect
 Connected
 Connected, secured
+Controls
 Convert
 Convert files
 Converted
+Copied
 Copied, and kept in the Tools tab
 Copy
 Copy screenshots
@@ -121,16 +139,25 @@ Data & about
 Data folder
 Data usage
 Date and time
+Day
+Day and night
+Day brightness
 Default apps
 Delete it?
 Delete settings and history too
+Democracy and National Unity Day
 Desktop PCs only
+Dhuhr
 Disconnect
 Disconnected
 Display
+Dock skyline
+Dollar and euro in the Widgets tab, asked from Turkey's central bank
+Done
 Down and up beside the icon, every second
 Drag all
 Drag over an area, or click a window  ·  Enter takes everything  ·  Esc
+Drawings
 Drive {}
 Drives
 Drizzle
@@ -143,10 +170,17 @@ End
 End task
 Energy saver
 Enter opens  ·  Ctrl+Enter shows the folder  ·  Esc closes
+Eve of Republic Day
+Eve of the Ramadan Feast
+Eve of the Sacrifice Feast
+Evening brightness
 Events from the calendars you use
 Every screen
+Exchange rates
 Extend
+Fajr
 Fetched from LRCLIB using only the song title and artist
+File
 File shelf
 Files
 Find an app
@@ -155,6 +189,7 @@ Fit
 Fitted to its apps, or along the whole edge like Windows' taskbar
 Floating
 Floating shape only
+Flowers
 Fog
 Folder
 Folder with 1 item
@@ -180,7 +215,6 @@ Gap from top
 General
 Get LibreOffice
 Getting today's pictures…
-Ghibli
 GitHub couldn't be asked
 Glass
 Google Calendar, Outlook or Todoist, by their secret link
@@ -196,6 +230,7 @@ Hide in fullscreen
 Hide the dock
 Hides Windows' taskbar while on. Right-click the dock for Show Windows taskbar.
 Hold it down and drag
+Hong Kong
 How fast the dock moves
 How large the app icons are
 How long the pointer rests before it opens
@@ -209,7 +244,11 @@ Icons grow under the pointer
 Icons on a side dock
 Images
 In Explorer and on the desktop; arrow keys go on, Space or Esc closes
+In Shore
+In the Widgets tab, for the province you typed for the weather; worked out on this PC
+In the tab
 In {} days
+In {} min
 Install
 Install and restart
 Install update
@@ -218,12 +257,14 @@ Installing. Windows asks for your permission for notifications…
 Installing…
 Into Word it needs Office or LibreOffice
 Into another format
+Isha
 Island
 Island in the music's colour
+Istanbul
 It couldn't be put in that folder: {}
 It couldn't be saved
 It couldn't be started: {}
-It is in the AI tab already.
+It is in the Apps tab already.
 It is in {}
 It starts with Windows, for this account only.
 It stays on your PC. Off in Settings, Tabs.
@@ -231,6 +272,7 @@ Items to keep
 Its level; a click opens the volume, the wheel over it turns it
 Its settings and history are gone too.
 Its settings are kept for the next time.
+Join
 Keep on the shelf
 Keep password copies
 Keep pill
@@ -238,6 +280,7 @@ Keep room for the island
 Keep what you copy
 Kept in the Tools tab
 Keyboard language
+Labour and Solidarity Day
 Language
 Language and region
 Last: {}
@@ -254,13 +297,14 @@ Live captions
 Loading controls…
 Location
 Lock screen
-Look for updates
+London
 Looking for apps on this PC…
 Looking outside…
 Looking…
 Looking… Windows may ask for your location first
 Lower shows more of what is behind the island and the dock
 Lyrics and colours while something plays
+Maghrib
 Magnifier
 Main screen
 Make it…
@@ -273,8 +317,8 @@ Microphone in use
 Microphone is muted
 Microphone mute
 Microphone on the dock
+Middle
 Minimal
-Mirror Windows notifications in the island
 Mobile hotspot
 Mobile hotspot isn't available on this connection
 Mono
@@ -285,15 +329,19 @@ More accessibility settings
 More apps
 More display settings
 More files
+Moscow
 Mostly clear
 Mouse
 Move
 Multitasking
 Music
 Muted
-Muted apps
+My apps
+My folder
 NET
+Name, e.g. Signature
 Narrator
+National Sovereignty and Children's Day
 Nature
 Nearby sharing
 Needs Office or LibreOffice (free)
@@ -302,18 +350,22 @@ Network and internet
 Network on the dock
 Network speed always shown
 Never
+New Year
+New Year's Day
+New York
 New note
-New notifications drop down from the island
 New notifications from your apps show up here
+New text
 New wallpaper every day
 Next to the original, which is unchanged
 Next: {}
+Night
 Night light
 Night light can't be changed on this Windows build
-No AI apps found on this PC.
 No Wi-Fi adapter
 No app is playing sound
 No app matches
+No apps found on this PC.
 No lyrics for this track
 No matches
 No more fit
@@ -323,6 +375,8 @@ No paired devices
 No place by that name
 No screenshot
 No sound device
+No text found
+No text recognition
 No wireless displays found
 None. Use the bell-off button on a notification to mute its app.
 None. Use the button on a clipboard item to skip its app.
@@ -334,6 +388,7 @@ Not connected
 Not converted
 Not converted: {}
 Not converted: {} and {} more
+Not now
 Not read yet
 Not set up
 Not supported on this Windows build
@@ -352,71 +407,69 @@ Notifications aren't set up: {}. You can do it later in the Notifications tab.
 Notifications couldn't be set up: {}
 Notifications in the island
 Notifications need your permission
-Notifications: not set up yet: see the Notifications tab
-Notifications: set up
+Number is valid
 Ocean
 Of the words in the island, the dock and Settings
 Off
 Off: nothing is counted. It never leaves your PC.
 Off: the Windows key still opens Start
+Off: the button opens Windows' Start, as the Windows key always does
+Off: the closed notch shows the time instead
 Office couldn't be started
 Office couldn't convert that file
 Office took too long
+Official sites
 On
-On GitHub, every 10 minutes; they are installed when you say so
+On now
 On the closed island, between the cover and the bars
 On the island, 10 minutes before each one starts
 On the left, under “Settings for my calendars”, pick a calendar.
+On their days, with their eves
 One moment
+One tile that opens all you choose here
 Only icons on the buttons
-Only read: PixelPerch never changes your calendar.
+Only read: Shore never changes your calendar.
 Only that screen's
 Opacity
 Open
 Open Google Calendar's settings with the button below.
 Open Outlook's shared calendar settings with the button below.
-Open PixelPerch when you sign in
+Open Shore when you sign in
 Open Todoist's integration settings with the button below.
 Open after hovering
 Open config file
 Open corners
 Open data folder
+Open folder
 Open height
 Open network
 Open width
 Open {}
-Opens Windows' search
+Opens Shore's Start, ready to type; without that, Windows' search
 Opens the Search tab from any app
-Or copy a website's link or a program's path, then press Paste link.
+Or copy the link of a website, or a program, file or folder as path, then press Paste link.
 Over maximised windows
 PC screen only
 Paired
+Paris
 Partly cloudy
 Paste link
 Paste on click
 Pause notch
 Paused
 Permission wasn't given
-Photos
+Photo: {}
+Pick a smaller area
 Pick an area or a window, from any app
 Pin to taskbar
 Pinned
 Pinned items are always kept
-PixelPerch Settings
-PixelPerch Setup
-PixelPerch is removed
-PixelPerch is running
-PixelPerch is still in use: {}
-PixelPerch is still running and couldn't be closed: {}
-PixelPerch isn't in that folder any more
-PixelPerch needs Windows 11.
-PixelPerch's controls on the island, or Windows' quick settings
-PixelPerch's own dock
 Player to follow
-Pop up when Windows' banners are off
 Popup time
 Popups
 Power and battery
+Prayer times
+Presentation brightness
 Press Enter to save
 Preview files with Space
 Printers and scanners
@@ -424,6 +477,7 @@ Privacy and security
 Project
 Project page
 Push the pointer against the edge to bring the dock back
+Put the photos of {} on the desktop too?
 Quick
 Quick Controls
 Quick settings
@@ -431,19 +485,24 @@ Quick settings button
 Quit
 RAM
 Rain
+Ramadan Feast
+Ready
 Ready to paste; each one is saved in your Screenshots folder too
 Recent
+Recent documents
 Recovery
 Reminder
 Remote Desktop
 Remove
-Remove PixelPerch
-Remove PixelPerch from this PC?
+Remove Shore
+Remove Shore from this PC?
 Removing. Windows may ask for your permission…
+Republic Day
 Rest the pointer on the island at the top of the screen to open it. It starts with Windows; that and everything else is in its Settings.
 Restart
 Right
 Rose
+Sacrifice Feast
 Same as Windows
 Saved as {}
 Saved just now
@@ -458,24 +517,37 @@ Screenshot key
 Screenshot taken
 Scroll over the dock to turn the volume
 Search
+Search for an app, a document or a setting
 Search key
 Search on the dock
 Search the web for “{}”
 Second screen only
 Secured
+Seoul
 Set up
 Setting up
 Settings
 Settings and clipboard history live here
 Settings error
 Shape
+Shore
+Shore Settings
+Shore Setup
+Shore is removed
+Shore is running
+Shore is still in use: {}
+Shore is still running and couldn't be closed: {}
+Shore isn't in that folder any more
+Shore needs Windows 11.
+Shore's controls on the island, or Windows' quick settings
+Shore's own Start
+Shore's own dock
 Show Windows taskbar
 Show Windows' taskbar
 Show desktop
 Show hidden icons
 Show it
 Show notch
-Show notifications
 Show tray icon
 Showers
 Shown when you have more than one; a click switches
@@ -483,6 +555,7 @@ Shows when it's muted or in use; a click opens its settings
 Shrink to a thin line so it never covers tabs
 Side
 Sign-in options
+Singapore
 Size
 Snow
 Solid when closed
@@ -500,16 +573,18 @@ Start button
 Start on the dock
 Start settings
 Start with Windows
+Start work
+Startup and where the island shows
 Startup apps
-Startup, updates and where the island shows
 Sticky keys
 Sticky keys aren't available
 Stopped; the rest wasn't converted
 Storage
+Sunrise
 Sunset
-Support PixelPerch
 Synced lyrics
 Tabs
+Take a new one from GitHub. Started from its own folder, it takes these settings along.
 Task Manager
 Task Manager order
 Task Manager rows
@@ -518,6 +593,7 @@ Taskbar settings
 Tasks
 Temperature
 Text
+Text copied
 Text size
 That PDF can't be read
 That calendar is here already.
@@ -531,43 +607,57 @@ That isn't a calendar link: copy the link first, then press Paste link.
 That kind of file can't be converted
 That link gives a web page, not a calendar: copy the secret (iCal) address.
 That picture couldn't be written
+That screen isn't there any more
 That time is over
-The AI tab is full: hide one to add another.
+The Apps tab is full: hide one to add another.
 The Windows logo in your accent colour, or in Windows' blue
-The clipboard has no link or program path.
+The bank didn't answer
+The clipboard has no link, and no path of a program, file or folder.
 The closed island stays a thin line; hover it to see the music
 The dock sits in the middle of this edge
+The dock's skyline, colours, shape and size
 The last ones show here
 The link didn't answer: check the internet connection, or copy it again.
-The notch already shows the time when nothing is playing
+The moon beside it
 The one playing
+The picture isn't in the folder any more
+The picture of the day then stops changing.
+The picture of {} is on the desktop
 The picture service didn't answer
+The picture service didn't answer ({})
+The screen beside it
 The shelf is full
+The sun under Brightness in Quick Controls; for every screen
+The text a click copies
+The text couldn't be copied
+The text couldn't be read
+The theme's
 The update couldn't be put in place. Nothing has changed.
 The update is being fetched again
 The weather service didn't answer
 The window couldn't be opened.
 Their copies stay out of the history
 Theme
-Theme, shape and size of the island
 Themes
 Themes without an accent of their own use it, and follow when it changes
 Then go to another folder or app and drag them out again
+There are no pictures in the folder yet
 There is no room for the pictures
 There is no room to work in
 There is no update
 There is no wallpaper of your own to go back to
-These never pop up
 Thin line
 Thin line thickness
 Thin line while music plays
+This copy can't read notifications
 This file can't be made into that format
 This file can't be read: {}
 This file couldn't be converted
 This file isn't whole ({} names)
-This is PixelPerch {}
+This is Shore {}
 This is the newest
 This needs Microsoft Office or LibreOffice
+Three islets
 Thunderstorm
 Time's up
 Timer
@@ -577,6 +667,7 @@ Today
 Today {} to {}
 Today's
 Todo
+Tokyo
 Tomorrow
 Tools
 Top
@@ -584,13 +675,16 @@ Touchpad
 Town or city
 Tray icons
 Troubleshoot
+Try a larger area, or larger writing
 Try again
+Try again in a moment
 Try another word, or another tab
+Turkey's official holidays
 Turn auto-hide off
 Turn auto-hide on
-Turn off an app's banners in Windows to see it only here
 Turn on location for desktop apps to see networks
 Turn on the color filter shortcut in Settings once
+Type your province as the weather's place
 Type your town to see it here
 Typing
 Under the record: the apps' icons, without their names
@@ -601,14 +695,14 @@ Unread badges
 Until {}
 Untitled window
 Up to 8 calendars can be followed.
-Update
 Update ready
 Updated
-Updates
 Updates come from the Microsoft Store
-Use PixelPerch's taskbar
+Use Shore's taskbar
 VPN
+Version
 Version {}
+Victory Day
 Violet
 Voice access
 Volume
@@ -622,15 +716,16 @@ Wallpapers
 Weather
 Website
 What drops down from the island
-What the closed island shows
+What the closed island shows; no clock while the dock has one
 What you copy, kept for later
+What you open shows up here
 Whatever you start shows up here
 When a network connects or disconnects
 When nothing is playing
 When several apps have music, the island shows this one
-Where PixelPerch goes
+Where Shore goes
 Where things are kept, and the version
-Which assistants the AI tab shows
+Which apps and websites the Apps tab shows
 Which monitor shows the island
 Which tabs the open island has, and their keys
 While something plays
@@ -643,8 +738,9 @@ Windows
 Windows Security
 Windows Update
 Windows accent colour
+Windows allows it only for pixelperch.exe
 Windows asks for your permission once
-Windows asks once; PixelPerch then restarts
+Windows asks once; Shore then restarts
 Windows behind don't show through; music colours still do
 Windows blue
 Windows can't read that picture
@@ -660,7 +756,6 @@ Windows go under the dock
 Windows has no support for this file's format
 Windows hasn't found your Bluetooth devices. If its own Bluetooth page keeps searching too, Windows can look for the problem.
 Windows kept {} on
-Windows notifications in the island
 Windows refused the change
 Windows refused the change ({})
 Windows' folder wasn't found
@@ -679,6 +774,7 @@ Yesterday
 You're all caught up
 Your calendars
 Your info
+Your own with × to take them out; click an assistant to show or hide it
 Your {} minute timer
 Yours
 admin
@@ -699,6 +795,7 @@ under 1 min
 {} free
 {} h
 {} h {} min
+{} is on the desktop, by day and by night
 {} is out of range
 {} is ready
 {} is taken by another app. Pick other keys in Settings, Tabs.
@@ -711,6 +808,7 @@ under 1 min
 {} spreadsheets
 {} videos
 {} — {} windows
+{}, day {}
 {}, feels like {}
 {}: open the island and click Update
 {}d

@@ -34,6 +34,8 @@ mod peekbar;
 mod quick;
 pub mod pins;
 mod relaunch;
+mod cities;
+pub mod skyline;
 pub mod tasks;
 mod tip;
 pub mod tray;
@@ -69,7 +71,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use windows::core::w;
 
-use crate::config::{BatteryOpens, Config, TaskbarCfg, Theme};
+use crate::config::{BatteryOpens, City, Config, TaskbarCfg, Theme};
 use crate::controls::system::send_keys;
 use crate::events::{AppEvent, EventSender, WM_APP_ANIM_DONE, WM_APP_APPBAR, WM_APP_NET, WM_APP_NUMBER, WM_APP_PINS, WM_APP_TASKS};
 use windows::Win32::UI::Shell::ABN_POSCHANGED;
@@ -153,7 +155,7 @@ fn mode_of(t: &TaskbarCfg) -> Option<Mode> {
 
 /// Whether a config change needs the bars re-created (rather than redrawn).
 fn same_bars(a: &TaskbarCfg, b: &TaskbarCfg) -> bool {
-    a.monitors == b.monitors && a.shape == b.shape && a.edge == b.edge && a.vertical_align == b.vertical_align && a.height_dip() == b.height_dip() && a.gap_dip() == b.gap_dip() && a.icon_scale() == b.icon_scale()
+    a.monitors == b.monitors && a.shape == b.shape && a.edge == b.edge && a.vertical_align == b.vertical_align && a.height_dip() == b.height_dip() && a.gap_dip() == b.gap_dip() && a.icon_scale() == b.icon_scale() && a.width == b.width
 }
 
 /// Work queued while the host was busy.
@@ -247,6 +249,8 @@ struct Host {
     side: Side,
     cfg: TaskbarCfg,
     theme: Theme,
+    /// Whose skyline the docks show (`Config::skyline`).
+    city: Option<City>,
     dev: RenderDevice,
     tx: EventSender,
     text: TextCache,
@@ -383,6 +387,7 @@ fn run(job: Deferred) {
 
 /// Starts, changes or stops the taskbar to match `cfg.taskbar`.
 pub fn sync(cfg: &Config, dev: &RenderDevice, tx: &EventSender) {
+    crate::start::sync(cfg, dev, tx);
     run(Deferred::Sync(Box::new(cfg.clone()), dev.clone(), tx.clone()));
 }
 
@@ -391,6 +396,8 @@ fn sync_slot(slot: &mut Option<Host>, cfg: &Config, dev: &RenderDevice, tx: &Eve
     if let Some(h) = slot.as_mut()
         && Some(h.mode) == want
         && same_bars(&h.cfg, &cfg.taskbar)
+        // Another city is only drawn; the room for one makes other bars.
+        && h.city.is_some() == cfg.skyline().is_some()
     {
         let pins_changed = h.cfg.pinned != cfg.taskbar.pinned;
         h.cfg = cfg.taskbar.clone();
@@ -399,6 +406,7 @@ fn sync_slot(slot: &mut Option<Host>, cfg: &Config, dev: &RenderDevice, tx: &Eve
         if pins_changed {
             h.load_pins();
         }
+        h.city = cfg.skyline();
         h.set_theme(cfg.active_theme());
         h.lang = shown_lang(h.cfg.language);
         h.refresh_tray();
@@ -442,6 +450,11 @@ pub fn on_foreground() {
     run(Deferred::Foreground);
 }
 
+/// Windows' clock was set: the dock's would wait for the next minute.
+pub fn on_time_changed() {
+    run(Deferred::Clock);
+}
+
 /// Monitors were added, removed, moved or rescaled.
 pub fn on_displays_changed() {
     run(Deferred::Displays);
@@ -449,6 +462,7 @@ pub fn on_displays_changed() {
 
 /// Takes the bars down and gives Windows' taskbar back.
 pub fn shutdown() {
+    crate::start::shutdown();
     run(Deferred::Shutdown);
 }
 
@@ -530,6 +544,7 @@ impl Host {
             side: geometry::resolve_side(cfg.taskbar.edge, explorer::windows_side()),
             cfg: cfg.taskbar.clone(),
             theme: cfg.active_theme().clone(),
+            city: cfg.skyline(),
             dev: dev.clone(),
             tx: tx.clone(),
             text: TextCache::default(),
@@ -649,7 +664,7 @@ impl Host {
 
     fn add_bars(&mut self, mons: Vec<MonitorInfo>) {
         for m in mons {
-            match Bar::new(&self.dev, &m, &self.cfg, self.side) {
+            match Bar::new(&self.dev, &m, &self.cfg, self.city, self.side) {
                 Ok(mut b) => {
                     if let Err(e) = b.visual.set_theme(&self.theme) {
                         log::debug(&format!("taskbar theme failed: {e}"));
@@ -764,6 +779,8 @@ impl Host {
     fn set_theme(&mut self, t: &Theme) {
         self.theme = t.clone();
         for b in &mut self.bars {
+            // The glass is cut to it on the next draw.
+            b.city = self.city;
             if let Err(e) = b.visual.set_theme(t) {
                 log::debug(&format!("taskbar theme failed: {e}"));
             }
@@ -775,7 +792,7 @@ impl Host {
         let tasks = self.task_cells(i);
         let (tray, chevron) = self.tray_scene(i);
         BarScene {
-            clock: self.cfg.clock.then(|| if self.side.is_vertical() { clock::clock_text_short() } else { clock::clock_text() }),
+            clock: self.cfg.clock.then(|| if self.side.is_vertical() { clock::clock_text_short() } else { clock::clock_text_boxed() }),
             accent: self.theme.accent,
             hover: self.hover.filter(|(h, _)| *h == hwnd.0 as isize).map(|(_, p)| p),
             search: self.cfg.search,
@@ -1277,7 +1294,8 @@ impl Host {
                 self.set_hover(i, self.bars[i].hit(x, y));
             }
             WM_MOUSELEAVE => self.on_bar_left(i),
-            WM_MOUSEHOVER => self.on_bar_hover(i),
+            // Start says what it is, and the label would lie on it.
+            WM_MOUSEHOVER if !crate::start::is_open() => self.on_bar_hover(i),
             WM_LBUTTONDBLCLK => {
                 let (x, y) = point(lp);
                 if let Some(BarHit::Tray(k)) = self.bars[i].hit(x, y) {
@@ -1297,6 +1315,12 @@ impl Host {
                     Some(BarHit::More) => self.more_menu(i),
                     Some(BarHit::Lang) => self.lang_menu(i),
                     Some(BarHit::Net) => self.toggle_speed(i),
+                    // Its first place is the search field, ready to type in.
+                    Some(h @ (BarHit::Start | BarHit::Search)) if self.cfg.own_start => {
+                        if let Some(r) = self.bars[i].part_on_screen(h) {
+                            crate::start::toggle(r, &self.bars[i].monitor, self.side);
+                        }
+                    }
                     Some(BarHit::Search) if self.search_was_open => winwatch::close_search(),
                     Some(h) => click(h, &self.tx, self.cfg.battery, self.quick_was_open),
                     None => {}
@@ -1495,7 +1519,7 @@ mod tests {
     fn only_a_real_dock_takes_over_at_startup() {
         assert!(takes_over(&TaskbarCfg { enabled: true, ..TaskbarCfg::default() }));
         assert!(!takes_over(&TaskbarCfg { enabled: true, preview: true, ..TaskbarCfg::default() }));
-        assert!(!takes_over(&TaskbarCfg::default()));
+        assert!(!takes_over(&TaskbarCfg { enabled: false, ..TaskbarCfg::default() }));
     }
 
     #[test]
@@ -1531,7 +1555,7 @@ mod tests {
     #[test]
     fn pins_redraw_but_size_shape_gap_and_edge_rebuild() {
         use crate::config::BarShape;
-        let base = TaskbarCfg::default();
+        let base = TaskbarCfg { shape: BarShape::Notch, ..TaskbarCfg::default() };
         assert!(same_bars(&base, &TaskbarCfg { pinned: Some(vec![]), ..base.clone() }));
         assert!(!same_bars(&base, &TaskbarCfg { height: 40.0, ..base.clone() }));
         assert!(!same_bars(&base, &TaskbarCfg { shape: BarShape::Island, gap: 0.0, ..base.clone() }));

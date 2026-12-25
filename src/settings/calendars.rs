@@ -71,7 +71,7 @@ pub fn height(feeds: usize) -> f32 {
 /// What the last link added came to, and in what colour.
 pub fn words(c: &Check) -> (String, Option<Rgba>) {
     match c {
-        Check::Idle => (tr("Only read: PixelPerch never changes your calendar.").into(), None),
+        Check::Idle => (tr("Only read: Shore never changes your calendar.").into(), None),
         Check::Checking => (tr("Checking the link\u{2026}").into(), None),
         Check::Found { name, events } => (if *events == 1 { trf("Found 1 event in {} \u{2713}", &[name]) } else { trf("Found {} events in {} \u{2713}", &[events, name]) }, Some(GOOD)),
         Check::NotALink => (tr("That isn't a calendar link: copy the link first, then press Paste link.").into(), Some(TROUBLE)),
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     #[ignore = "pictures to look at"]
     fn look_calendars() {
-        let ev = |start: i64| crate::calendar::ics::Event { title: "".into(), start, end: start, all_day: false };
+        let ev = |start: i64| crate::calendar::ics::Event { title: "".into(), start, end: start, all_day: false, join: None };
         feeds::pretend(&["Work", "Todoist"], vec![(0, ev(0)), (0, ev(1)), (1, ev(2))]);
         crate::ui::painter::shot::take("settings-calendars", 640, height(2) as u32, |p| {
             let mut hits = Vec::new();

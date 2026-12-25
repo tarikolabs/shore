@@ -68,15 +68,19 @@ pub enum AppEvent {
     Lyrics { key: (String, String), lines: Vec<crate::music::lyrics::LyricLine> },
     /// The weather at `place` (as the user typed it), or why there is none.
     Weather { place: String, answer: Result<crate::widgets::weather::Report, crate::widgets::weather::Trouble> },
+    /// The central bank's rates; None: it didn't answer.
+    Rates(Option<crate::widgets::turkey::Rates>),
     /// The wait for this run of the timer is over.
     TimerEnded(u64),
     /// A reminder's time has come.
     ReminderDue,
     /// The followed calendars were fetched again.
     CalendarsChanged,
-    /// A calendar event starts soon (local minutes).
-    EventSoon { what: String, at: i64 },
+    /// A calendar event starts soon (local minutes), and where to join it.
+    EventSoon { what: String, at: i64, join: Option<std::sync::Arc<str>> },
     Wallpaper(crate::wallpaper::News),
+    /// Today's city photo.
+    CityPhoto(crate::wallpaper::Pixels),
     /// The colours taken from the desktop's picture are others now.
     WallpaperColours,
     /// Time to see whether there is a new picture of the day.
@@ -97,6 +101,10 @@ pub enum AppEvent {
     Run(crate::window::tray::TrayCommand),
     /// The dock's battery was clicked: open the notch's Quick Controls.
     OpenControls,
+    /// Open the island on this tab.
+    OpenTab(crate::panels::PanelId),
+    /// Found by the threads of Shore's Start.
+    Start(crate::start::News),
     /// Found by the Search tab's background threads.
     Search(crate::search::News),
     /// A file was loaded for the preview.
@@ -107,6 +115,8 @@ pub enum AppEvent {
     /// Take a screenshot once the island is out of the way: of the whole
     /// screen, or of what is picked.
     Screenshot { whole: bool },
+    /// Read the writing in what is picked on the screen.
+    TextFromScreen,
     /// The open tab is done (something was opened from it).
     CloseIsland,
     /// What looking for an update has found.

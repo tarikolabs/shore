@@ -1,0 +1,168 @@
+# Tests Shore on Windows and makes its portable zip. Both at
+# once, on a machine each: take the zip only from a run where both are green.
+name: Shore build
+
+on:
+  push:
+    branches: [main, work]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            screens-${{ hashFiles('Cargo.lock') }}-
+            test-${{ hashFiles('Cargo.lock') }}-
+      - name: Tests
+        shell: pwsh
+        run: |
+          cargo test --no-fail-fast 2>&1 | Tee-Object -FilePath test.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # As a note on the run: the whole log can't be fetched everywhere.
+            $at = Select-String -Path test.log -Pattern '^error|panicked at|^test .* FAILED' -Context 0,12 | Select-Object -First 12
+            $text = ($at | ForEach-Object { (@($_.Line) + $_.Context.PostContext) -join "`n" }) -join "`n---`n"
+            if ($text.Length -gt 3800) { $text = $text.Substring(0, 3800) }
+            Write-Output ("::error title=Tests::" + $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))
+          }
+          exit $code
+
+  # Beside the tests, to be done sooner.
+  screens:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: screens-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            screens-${{ hashFiles('Cargo.lock') }}-
+            test-${{ hashFiles('Cargo.lock') }}-
+      - name: Pictures of the changed tabs
+        if: always()
+        shell: pwsh
+        run: |
+          $env:NP_SHOTS = "$pwd\shots"
+          New-Item -ItemType Directory -Force shots | Out-Null
+          # Dates and times come from Windows: as they are written in Turkey.
+          Set-Culture tr-TR
+          cargo test turkish_picture_ -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Again as narrow as the island can be.
+          $env:NP_SHOTS = "$pwd\shots\narrow"
+          $env:NP_WIDTH = "520"
+          New-Item -ItemType Directory -Force shots\narrow | Out-Null
+          cargo test turkish_picture_ -- --ignored
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # And in English, for the README.
+          Set-Culture en-GB
+          $env:NP_SHOTS = "$pwd\shots\english"
+          $env:NP_LANG = "en"
+          Remove-Item Env:NP_WIDTH
+          New-Item -ItemType Directory -Force shots\english | Out-Null
+          cargo test turkish_picture_ -- --ignored
+          $code = $LASTEXITCODE
+          Set-Culture en-US
+          exit $code
+      - name: Real windows
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($t in 'live_glass_cut', 'live_the_dock_changes_edges', 'live_start') {
+            cargo test $t -- --ignored --nocapture 2>&1 | Tee-Object -FilePath live.log
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Text recognition of this Windows
+        if: always()
+        shell: pwsh
+        run: |
+          cargo test live_text -- --ignored --nocapture 2>&1 | Tee-Object -FilePath ocr.log
+          $code = $LASTEXITCODE
+          $said = (Select-String -Path ocr.log -Pattern '^read:|^error|panicked at' -Context 0,3 | Select-Object -First 4 | Out-String).Trim()
+          Write-Output ("::notice title=Text recognition::" + $said.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))
+          exit $code
+      - name: Every wallpaper comes
+        if: always()
+        shell: pwsh
+        run: |
+          # Side by side: they ask two different sites.
+          cargo test -- live_theme_pictures live_wallpapers --ignored --nocapture 2>&1 | Tee-Object -FilePath wall.log
+          $code = $LASTEXITCODE
+          $said = (Select-String -Path wall.log -Pattern '^wallpapers:|^full size|^error|panicked at' -Context 0,3 | Select-Object -First 4 | Out-String).Trim()
+          Write-Output ("::notice title=Wallpapers::" + $said.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: build-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: build-${{ hashFiles('Cargo.lock') }}-
+      - name: Build
+        shell: pwsh
+        # Settings shows the number, so it is plain which release runs. The first
+        # 34 were made before this repository.
+        run: |
+          $env:SHORE_BUILD = 34 + ${{ github.run_number }}
+          cargo build --release
+          exit $LASTEXITCODE
+      - name: Portable folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force box\Shore | Out-Null
+          Copy-Item target\release\shore.exe box\Shore\Shore.exe
+          # The licence asks to go with every copy.
+          Copy-Item LICENSE box\Shore\LICENSE.txt
+          Copy-Item src\wallpaper\own\CREDITS.txt box\Shore\PHOTOS.txt
+          $named = (Get-Item box\Shore\Shore.exe).VersionInfo.FileDescription
+          if ($named -ne 'Shore') { Write-Output "::error title=Name::the file calls itself '$named'"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shore-x64
+          path: box
+
+  # Only when both are green: a release, as its files can be fetched anywhere.
+  publish:
+    needs: [test, screens, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd Shore-x64 && zip -qr ../Shore-x64.zip Shore)
+          (cd shots && zip -qr ../shots.zip .)
+          sha256sum *.zip
+          n=$((34 + ${{ github.run_number }}))
+          gh release create "shore-$n" *.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Shore $n" --notes "Tested on Windows by run ${{ github.run_id }}."

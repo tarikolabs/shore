@@ -30,6 +30,8 @@ pub enum PopupKind {
     Timer { minutes: u32 },
     /// A reminder from the Calendar tab.
     Reminder { what: String, when: String },
+    /// An online meeting starts soon; a click joins it at `link`.
+    Meeting { what: String, when: String, link: std::sync::Arc<str> },
     /// `aumid`: the app it came from, opened by a click (empty: unknown).
     Notification { app: String, title: String, aumid: String },
     /// Something the Tools tab has done (or couldn't do).
@@ -39,6 +41,8 @@ pub enum PopupKind {
 const ERROR_MS: u64 = 5000;
 const TIMER_MS: u64 = 8000;
 const REMINDER_MS: u64 = 12_000;
+/// Long enough to finish a sentence and click.
+const MEETING_MS: u64 = 25_000;
 const LONG_MS: u64 = 3000;
 
 impl PopupKind {
@@ -48,6 +52,7 @@ impl PopupKind {
             PopupKind::Error(_) => ERROR_MS,
             PopupKind::Timer { .. } => TIMER_MS,
             PopupKind::Reminder { .. } => REMINDER_MS,
+            PopupKind::Meeting { .. } => MEETING_MS,
             PopupKind::Bluetooth { .. } | PopupKind::BluetoothGone { .. } | PopupKind::Wifi { .. } | PopupKind::Notification { .. } | PopupKind::Note { .. } => LONG_MS,
             _ => configured,
         }
@@ -57,7 +62,7 @@ impl PopupKind {
     pub fn size(&self) -> SizeClass {
         match self {
             PopupKind::Volume { .. } | PopupKind::Brightness(_) | PopupKind::Mic(_) | PopupKind::Caps(_) => SizeClass::Level,
-            PopupKind::Bluetooth { .. } | PopupKind::BluetoothGone { .. } | PopupKind::Wifi { .. } | PopupKind::Error(_) | PopupKind::Timer { .. } | PopupKind::Reminder { .. } | PopupKind::Notification { .. } | PopupKind::Note { .. } => {
+            PopupKind::Bluetooth { .. } | PopupKind::BluetoothGone { .. } | PopupKind::Wifi { .. } | PopupKind::Error(_) | PopupKind::Timer { .. } | PopupKind::Reminder { .. } | PopupKind::Meeting { .. } | PopupKind::Notification { .. } | PopupKind::Note { .. } => {
                 SizeClass::Popup
             },
         }
@@ -70,7 +75,7 @@ impl PopupKind {
 
     /// Waits until it can be seen, when the island is hidden or open.
     pub fn can_wait(&self) -> bool {
-        matches!(self, PopupKind::Reminder { .. })
+        matches!(self, PopupKind::Reminder { .. } | PopupKind::Meeting { .. })
     }
 
     /// `other` takes its place; two reminders both show.
@@ -181,6 +186,7 @@ pub fn popup_content(k: &PopupKind) -> PopupContent {
         PopupKind::Error(msg) => ('\u{E783}', tr("Settings error").into(), msg.clone(), None),
         PopupKind::Timer { minutes } => ('\u{E916}', tr("Time's up").into(), trf("Your {} minute timer", &[minutes]), None),
         PopupKind::Reminder { what, when } => ('\u{E787}', what.clone(), when.clone(), None),
+        PopupKind::Meeting { what, when, .. } => ('\u{E714}', what.clone(), when.clone(), None),
         PopupKind::Notification { app, title, .. } => ('\u{EA8F}', app.clone(), title.clone(), None),
         PopupKind::Note { glyph, title, detail } => (*glyph, title.clone(), detail.clone(), None),
     };
@@ -231,7 +237,16 @@ pub fn draw(p: &mut Painter, r: RectF, k: &PopupKind) {
     }
 
     let text_x = tile.x + tile.w + 12.0;
-    let text_w = r.x + r.w - 16.0 - text_x;
+    let mut text_w = r.x + r.w - 16.0 - text_x;
+    if matches!(k, PopupKind::Meeting { .. }) {
+        // The whole popup takes the click; this says what it does.
+        let st = TextStyle { size: 12.5, weight: 600, color: theme.text, align: Align::Center, ..TextStyle::default() };
+        let w = p.text_width(tr("Join"), &st).ceil() + 26.0;
+        let pill = RectF { x: r.x + r.w - 14.0 - w, y: r.y + (r.h - 28.0) / 2.0, w, h: 28.0 };
+        p.round_rect(pill, 14.0, Rgba(accent.0, accent.1, accent.2, 0x55));
+        p.text(tr("Join"), pill, &st);
+        text_w = pill.x - 10.0 - text_x;
+    }
     let title = TextStyle { size: 13.0, weight: 600, color: theme.text, ..TextStyle::default() };
     let sub = TextStyle { size: 12.0, weight: 400, color: theme.subtext, ..TextStyle::default() };
     p.text(&c.title, RectF { x: text_x, y: r.y + 10.0, w: text_w, h: 20.0 }, &title);
@@ -319,6 +334,26 @@ mod tests {
         q.push(r("next"), 0, 1000);
         assert_eq!(q.clear(), [r("next")]);
         assert_eq!(q.current(0), None);
+    }
+
+    #[test]
+    fn a_meeting_waits_until_it_can_be_seen_and_stays_long_enough_to_join() {
+        let m = |what: &str| PopupKind::Meeting { what: what.into(), when: "Today, 18:00".into(), link: "https://zoom.us/j/1".into() };
+        assert!(m("a").can_wait());
+        let mut q = PopupQueue::default();
+        q.push(m("a"), 0, 1000);
+        q.push(m("b"), 0, 1000);
+        assert_eq!(q.current(MEETING_MS - 1), Some(&m("a")));
+        assert_eq!(q.current(MEETING_MS + 1), Some(&m("b")));
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_meeting() {
+        crate::i18n::set_for_pictures();
+        let size = crate::layout::island_size_dip(&crate::config::IslandCfg::default(), SizeClass::Popup);
+        let k = PopupKind::Meeting { what: "Haftalık satış toplantısı".into(), when: "Bugün, 14:00".into(), link: "".into() };
+        crate::ui::painter::shot::clear("tr-meeting", size.0 as u32, size.1 as u32, |p| draw(p, RectF { x: 0.0, y: 0.0, w: size.0, h: size.1 }, &k));
     }
 
     #[test]

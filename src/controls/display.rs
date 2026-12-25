@@ -1,14 +1,18 @@
 //! Screen brightness: the built-in panel through WMI, external monitors
-//! through DDC/CI. Both are best-effort; a PC with neither gets Unsupported.
+//! through DDC/CI. Every other screen is dimmed by a window (`dim`), so
+//! each screen there is can be chosen.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
 use windows::Win32::Devices::Display::{
-    DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
-    PHYSICAL_MONITOR, SetMonitorBrightness,
+    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
+    DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DestroyPhysicalMonitors, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
+    GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
+    PHYSICAL_MONITOR, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig, SetMonitorBrightness,
 };
-use windows::Win32::Foundation::{LPARAM, RECT};
+use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
 };
@@ -23,6 +27,8 @@ use windows::Win32::System::Wmi::{
 };
 use windows::core::{BOOL, BSTR, PCWSTR, Result, w};
 
+use super::dim;
+
 /// A screen whose brightness can change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -30,12 +36,33 @@ pub enum Screen {
     BuiltIn,
     /// An external monitor that answers DDC/CI: the 1st, 2nd, ... one.
     External(usize),
+    /// One without either, dimmed by a window. Counted on from the external ones.
+    Dimmed(usize),
+    /// All of them together.
+    All,
 }
 
 /// The screens in the order the brightness card goes through them: the
-/// built-in panel first.
-pub fn screens(built_in: bool, externals: usize) -> Vec<Screen> {
-    built_in.then_some(Screen::BuiltIn).into_iter().chain((0..externals).map(Screen::External)).collect()
+/// built-in panel first, those without a control of their own last.
+pub fn screens(built_in: bool, externals: usize, dimmed: usize) -> Vec<Screen> {
+    let own = built_in.then_some(Screen::BuiltIn).into_iter().chain((0..externals).map(Screen::External));
+    own.chain((externals..externals + dimmed).map(Screen::Dimmed)).collect()
+}
+
+/// What the slider can change: each screen, then all of them together.
+pub fn choices(all: &[Screen]) -> Vec<Screen> {
+    all.iter().copied().chain((all.len() > 1).then_some(Screen::All)).collect()
+}
+
+/// One level for several screens: the middle of those that say theirs.
+fn shared_level(levels: &[f32]) -> Option<f32> {
+    (!levels.is_empty()).then(|| levels.iter().sum::<f32>() / levels.len() as f32)
+}
+
+/// The screens (handle, name) that only a window can dim: those DDC/CI
+/// didn't reach, but for the built-in panel when WMI has it.
+fn to_dim(all: &[(isize, String)], answered: &[isize], built_in: bool, internal: &[String]) -> Vec<String> {
+    all.iter().filter(|(h, name)| !answered.contains(h) && !(built_in && internal.contains(name))).map(|(_, name)| name.clone()).collect()
 }
 
 /// The next screen after `now` (the first when `now` is gone).
@@ -52,6 +79,8 @@ pub struct Display {
     built_in: bool,
     /// External monitors that answered DDC/CI when last looked for.
     ddc: Vec<Ddc>,
+    /// The names of the screens neither WMI nor DDC/CI reaches.
+    dimmed: Vec<String>,
     /// The screen the slider changes; only that one (#36).
     chosen: Option<Screen>,
     /// The monitors there were when last looked for (handles and device IDs).
@@ -63,7 +92,7 @@ pub struct Display {
 impl Display {
     pub fn new() -> Display {
         let wmi = connect().ok();
-        let mut d = Display { wmi, built_in: false, ddc: Vec::new(), chosen: None, monitors: Vec::new(), looked: None };
+        let mut d = Display { wmi, built_in: false, ddc: Vec::new(), dimmed: Vec::new(), chosen: None, monitors: Vec::new(), looked: None };
         d.find_screens();
         d
     }
@@ -75,8 +104,12 @@ impl Display {
         self.built_in = self.wmi.as_ref().is_some_and(|s| wmi_brightness(s).is_ok());
         let list = connected_monitors();
         self.ddc = ddc_screens(&list);
+        let named: Vec<(isize, String)> = list.iter().filter_map(|(h, _)| Some((h.0 as isize, crate::monitors::info_for(*h)?.id))).collect();
+        let answered: Vec<isize> = self.ddc.iter().map(|d| d.screen).collect();
+        self.dimmed = to_dim(&named, &answered, self.built_in, &internal_screens());
+        dim::keep_only(&self.dimmed);
         self.monitors = list.into_iter().map(|(_, k)| k).collect();
-        let all = self.screens();
+        let all = choices(&self.screens());
         if self.chosen.is_none_or(|c| !all.contains(&c)) {
             self.chosen = all.first().copied();
         }
@@ -104,7 +137,7 @@ impl Display {
     }
 
     pub fn screens(&self) -> Vec<Screen> {
-        screens(self.built_in, self.ddc.len())
+        screens(self.built_in, self.ddc.len(), self.dimmed.len())
     }
 
     pub fn chosen(&self) -> Option<Screen> {
@@ -114,24 +147,52 @@ impl Display {
     /// The slider goes on to the next screen.
     pub fn switch_screen(&mut self) {
         self.find_screens();
-        self.chosen = next_screen(&self.screens(), self.chosen);
+        self.chosen = next_screen(&choices(&self.screens()), self.chosen);
+    }
+
+    /// The slider changes every screen there is.
+    pub fn choose_all(&mut self) {
+        self.chosen = choices(&self.screens()).last().copied();
+    }
+
+    fn dimmed_name(&self, i: usize) -> Option<&String> {
+        self.dimmed.get(i.checked_sub(self.ddc.len())?)
     }
 
     /// The chosen screen's brightness, 0..=1.
     pub fn brightness(&self) -> Option<f32> {
         match self.chosen? {
-            Screen::BuiltIn => self.wmi.as_ref().and_then(|s| wmi_brightness(s).ok()).map(|v| f32::from(v) / 100.0),
-            Screen::External(i) => self.ddc.get(i)?.get(),
+            Screen::All => shared_level(&self.screens().into_iter().filter_map(|s| self.level_of(s)).collect::<Vec<_>>()),
+            one => self.level_of(one),
         }
     }
 
-    /// Changes the chosen screen only.
+    fn level_of(&self, s: Screen) -> Option<f32> {
+        match s {
+            Screen::BuiltIn => self.wmi.as_ref().and_then(|s| wmi_brightness(s).ok()).map(|v| f32::from(v) / 100.0),
+            Screen::External(i) => self.ddc.get(i)?.get(),
+            Screen::Dimmed(i) => self.dimmed_name(i).map(|n| dim::level(n)),
+            Screen::All => None,
+        }
+    }
+
+    /// Changes the chosen screen only, or all of them when that is chosen.
     pub fn set_brightness(&self, v: f32) -> bool {
-        let pct = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
         match self.chosen {
-            Some(Screen::BuiltIn) => self.wmi.as_ref().is_some_and(|s| wmi_set(s, pct).is_ok()),
-            Some(Screen::External(i)) => self.ddc.get(i).is_some_and(|m| m.set(v)),
+            // Each gets its turn, and a second one: a monitor may miss a command.
+            Some(Screen::All) => self.screens().into_iter().filter(|s| !(self.set_one(*s, v) || self.set_one(*s, v))).count() == 0,
+            Some(one) => self.set_one(one, v),
             None => false,
+        }
+    }
+
+    fn set_one(&self, s: Screen, v: f32) -> bool {
+        let pct = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+        match s {
+            Screen::BuiltIn => self.wmi.as_ref().is_some_and(|s| wmi_set(s, pct).is_ok()),
+            Screen::External(i) => self.ddc.get(i).is_some_and(|m| m.set(v)),
+            Screen::Dimmed(i) => self.dimmed_name(i).is_some_and(|n| dim::set(n, v)),
+            Screen::All => false,
         }
     }
 }
@@ -189,6 +250,8 @@ fn wmi_set(svc: &IWbemServices, pct: u8) -> Result<()> {
 
 /// One external monitor that speaks DDC/CI, with the range it reported.
 struct Ddc {
+    /// The `HMONITOR` it belongs to.
+    screen: isize,
     monitor: PHYSICAL_MONITOR,
     min: u32,
     max: u32,
@@ -255,6 +318,41 @@ fn monitor_device_id(h: HMONITOR) -> String {
 
 fn connected_monitors() -> Vec<(HMONITOR, MonitorKey)> {
     monitors().into_iter().map(|h| (h, MonitorKey { handle: h.0 as isize, device: monitor_device_id(h) })).collect()
+}
+
+/// The names (`\\\\.\\DISPLAY1`) of the screens built into the PC.
+fn internal_screens() -> Vec<String> {
+    unsafe {
+        let (mut np, mut nm) = (0u32, 0u32);
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != ERROR_SUCCESS {
+            return Vec::new();
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None) != ERROR_SUCCESS {
+            return Vec::new();
+        }
+        paths.truncate(np as usize);
+        let inside = [DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED];
+        paths.iter().filter(|p| inside.contains(&p.targetInfo.outputTechnology)).filter_map(source_name).collect()
+    }
+}
+
+fn source_name(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
+    let mut name = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+        header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+            r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+            size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+            adapterId: p.sourceInfo.adapterId,
+            id: p.sourceInfo.id,
+        },
+        ..Default::default()
+    };
+    if unsafe { DisplayConfigGetDeviceInfo(&mut name.header) } != 0 {
+        return None;
+    }
+    let n = name.viewGdiDeviceName;
+    Some(String::from_utf16_lossy(&n[..n.iter().position(|&c| c == 0).unwrap_or(n.len())]))
 }
 
 /// The least time between two looks for a screen that stopped answering.
@@ -378,6 +476,23 @@ fn write_ddc_failures(failures: &DdcFailures) -> std::io::Result<()> {
 
 static DDC_MEMORY: Mutex<Option<(DdcMemory<MonitorKey>, DdcFailures)>> = Mutex::new(None);
 
+/// A monitor may miss a question or two, above all behind an adapter. One
+/// that never answers is asked this often only at two starts (see `DdcFailures`).
+const ASK_TIMES: usize = 3;
+const ASK_AGAIN_MS: u64 = 60;
+
+/// `GetMonitorBrightness` (min, max), asked again when nothing comes back.
+fn ask_range(monitor: &PHYSICAL_MONITOR) -> Option<(u32, u32)> {
+    (0..ASK_TIMES).find_map(|i| {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(ASK_AGAIN_MS));
+        }
+        let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);
+        let ok = unsafe { GetMonitorBrightness(monitor.hPhysicalMonitor, &mut min, &mut cur, &mut max) } != 0;
+        ok.then_some((min, max))
+    })
+}
+
 fn probe_ddc_monitor(h: HMONITOR) -> (Vec<Ddc>, Option<bool>) {
     let mut n = 0u32;
     if unsafe { GetNumberOfPhysicalMonitorsFromHMONITOR(h, &mut n) }.is_err() || n == 0 {
@@ -390,11 +505,10 @@ fn probe_ddc_monitor(h: HMONITOR) -> (Vec<Ddc>, Option<bool>) {
     let mut out = Vec::new();
     let mut answered = false;
     for monitor in list {
-        let (mut min, mut cur, mut max) = (0u32, 0u32, 0u32);
-        let ok = unsafe { GetMonitorBrightness(monitor.hPhysicalMonitor, &mut min, &mut cur, &mut max) } != 0;
-        answered |= ok;
-        if ok && max > min {
-            out.push(Ddc { monitor, min, max });
+        let range = ask_range(&monitor);
+        answered |= range.is_some();
+        if let Some((min, max)) = range.filter(|(min, max)| max > min) {
+            out.push(Ddc { screen: h.0 as isize, monitor, min, max });
         } else {
             unsafe {
                 let _ = DestroyPhysicalMonitors(&[monitor]);
@@ -434,14 +548,44 @@ mod screen_tests {
 
     #[test]
     fn brightness_goes_through_the_screens_built_in_first() {
-        let all = screens(true, 2);
+        let all = screens(true, 2, 0);
         assert_eq!(all, [Screen::BuiltIn, Screen::External(0), Screen::External(1)]);
         assert_eq!(next_screen(&all, Some(Screen::BuiltIn)), Some(Screen::External(0)));
         assert_eq!(next_screen(&all, Some(Screen::External(1))), Some(Screen::BuiltIn), "round again");
         // A monitor that went away: back to the first.
-        assert_eq!(next_screen(&screens(true, 0), Some(Screen::External(1))), Some(Screen::BuiltIn));
+        assert_eq!(next_screen(&screens(true, 0, 0), Some(Screen::External(1))), Some(Screen::BuiltIn));
         assert_eq!(next_screen(&[], None), None);
-        assert_eq!(screens(false, 1), [Screen::External(0)]);
+        assert_eq!(screens(false, 1, 0), [Screen::External(0)]);
+    }
+
+    #[test]
+    fn after_the_last_screen_come_all_of_them_together() {
+        let all = choices(&screens(true, 1, 1));
+        assert_eq!(all, [Screen::BuiltIn, Screen::External(0), Screen::Dimmed(1), Screen::All]);
+        assert_eq!(next_screen(&all, Some(Screen::Dimmed(1))), Some(Screen::All));
+        assert_eq!(next_screen(&all, Some(Screen::All)), Some(Screen::BuiltIn));
+        assert_eq!(choices(&[Screen::BuiltIn]), [Screen::BuiltIn], "nothing to put together");
+        assert!(choices(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_shared_level_lies_between_the_screens() {
+        assert_eq!(shared_level(&[0.25, 0.75]), Some(0.5));
+        assert_eq!(shared_level(&[0.5]), Some(0.5));
+        assert_eq!(shared_level(&[]), None);
+    }
+
+    #[test]
+    fn every_screen_can_be_chosen_even_without_a_control_of_its_own() {
+        let all = [(1, "A".to_string()), (2, "B".to_string()), (3, "C".to_string())];
+        let internal = ["A".to_string()];
+        // A laptop and two monitors, one behind a cable without DDC/CI.
+        assert_eq!(to_dim(&all, &[2], true, &internal), ["C"]);
+        assert_eq!(screens(true, 1, 1), [Screen::BuiltIn, Screen::External(0), Screen::Dimmed(1)]);
+        // Three monitors on a desktop PC; a laptop whose panel WMI can't set.
+        assert_eq!(to_dim(&all, &[1, 2], false, &[]), ["C"]);
+        assert_eq!(to_dim(&all, &[2, 3], false, &internal), ["A"]);
+        assert!(to_dim(&all, &[2, 3], true, &internal).is_empty());
     }
 
     #[test]

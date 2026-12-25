@@ -282,8 +282,11 @@ impl Panel for NotifPanel {
         // Only what this drawing shows can be pressed.
         self.cards.clear();
         match self.access {
+            Access::NoIdentity if !identity::fits_package() => {
+                return self.draw_message(p, area, tr("This copy can't read notifications"), tr("Windows allows it only for pixelperch.exe"));
+            }
             Access::NoIdentity => {
-                self.draw_message(p, RectF { h: area.h - 40.0, ..area }, tr("Notifications need your permission"), tr("Windows asks once; PixelPerch then restarts"));
+                self.draw_message(p, RectF { h: area.h - 40.0, ..area }, tr("Notifications need your permission"), tr("Windows asks once; Shore then restarts"));
                 let accent = p.theme.accent;
                 let ink = Rgba(0x10, 0x10, 0x12, 0xFF);
                 let st = TextStyle { size: 12.5, weight: 700, color: ink, align: Align::Center, ..TextStyle::default() };

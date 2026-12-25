@@ -86,8 +86,8 @@ impl SizeClass {
 const LEVEL_SIZE: (f32, f32) = (230.0, 38.0);
 const POPUP_SIZE: (f32, f32) = (380.0, 60.0);
 /// The idle island's body, without shoulders.
-const IDLE_WIDTH: f32 = 148.0;
-const IDLE_HEIGHT: f32 = 30.0;
+const IDLE_WIDTH: f32 = 190.0;
+const IDLE_HEIGHT: f32 = 42.0;
 /// What the song's title and artist add to the closed island.
 pub const MUSIC_TITLE_W: f32 = 150.0;
 /// Open and narrower than this, the tabs' contents would overlap.
@@ -165,12 +165,37 @@ pub fn island_space(screen: RectI, work: Option<RectI>, clear: i32, keeping_room
     }
 }
 
+/// The islet with the sections: how far below the open island it is, its
+/// height, and its width where there is room (DIP).
+pub const NAV_GAP: f32 = 12.0;
+pub const NAV_H: f32 = 58.0;
+const NAV_W: f32 = 720.0;
+
+/// Its corners (DIP).
+pub const NAV_RADIUS: f32 = 14.0;
+
+/// The sections' islet, from the open island's corner (DIP).
+pub fn nav_rect_dip(cfg: &IslandCfg) -> RectF {
+    let (w, h) = island_size_dip(cfg, SizeClass::Expanded);
+    let nw = NAV_W.min(w - 2.0 * shoulder_dip(cfg, SizeClass::Expanded));
+    RectF { x: (w - nw) / 2.0, y: h + NAV_GAP, w: nw, h: NAV_H }
+}
+
+/// The open island `r` with its islet below.
+pub fn with_nav(r: RectI, scale: f32) -> RectI {
+    RectI { bottom: r.bottom + ((NAV_GAP + NAV_H) * scale).round() as i32, ..r }
+}
+
 /// The island's window: room for it at every size, so the window never
 /// moves while the island grows or shrinks. (A moved window and the island's
 /// new place inside it reach the screen a frame apart: the island jumped.)
 /// Closed, the window lets clicks through; open, it is about the open island.
 pub fn frame_rect(monitor: RectI, scale: f32, cfg: &IslandCfg) -> RectI {
-    SizeClass::ALL.iter().map(|s| island_rect(monitor, scale, cfg, *s)).reduce(|a, b| a.union(&b)).unwrap_or_default()
+    let place = |s: &SizeClass| match s {
+        SizeClass::Expanded => with_nav(island_rect(monitor, scale, cfg, *s), scale),
+        _ => island_rect(monitor, scale, cfg, *s),
+    };
+    SizeClass::ALL.iter().map(place).reduce(|a, b| a.union(&b)).unwrap_or_default()
 }
 
 /// Width of the curved "shoulders" where a hanging notch meets the top edge.
@@ -199,6 +224,21 @@ pub fn corner_radius(cfg: &IslandCfg, size: SizeClass, scale: f32) -> f32 {
 mod tests {
     use super::*;
 
+    /// A hanging notch of the sizes these tests count with.
+    fn notch() -> IslandCfg {
+        IslandCfg {
+            shape: Shape::Hanging,
+            collapsed_w: 200.0,
+            collapsed_h: 34.0,
+            expanded_w: 560.0,
+            expanded_h: 260.0,
+            radius_collapsed: 17.0,
+            radius_expanded: 28.0,
+            top_offset: 8.0,
+            ..IslandCfg::default()
+        }
+    }
+
     #[test]
     fn the_island_starts_below_a_bar_at_the_top() {
         let screen = RectI { left: 0, top: 0, right: 1920, bottom: 1080 };
@@ -218,7 +258,7 @@ mod tests {
 
     #[test]
     fn the_thin_line_is_never_thinner_than_two_or_thicker_than_twelve() {
-        let with = |slim_h| IslandCfg { slim_h, ..IslandCfg::default() };
+        let with = |slim_h| IslandCfg { slim_h, ..notch() };
         assert_eq!(island_size_dip(&with(0.5), SizeClass::Slim).1, 2.0);
         assert_eq!(island_size_dip(&with(3.0), SizeClass::Slim).1, 3.0);
         assert_eq!(island_size_dip(&with(40.0), SizeClass::Slim).1, 12.0);
@@ -228,14 +268,14 @@ mod tests {
     fn the_window_has_room_for_the_island_at_every_size() {
         let monitor = RectI { left: -1920, top: 0, right: 0, bottom: 1080 };
         for shape in [Shape::Hanging, Shape::Floating] {
-            let cfg = IslandCfg { shape, ..IslandCfg::default() };
+            let cfg = IslandCfg { shape, ..notch() };
             for scale in [1.0, 1.25, 1.5] {
                 let frame = frame_rect(monitor, scale, &cfg);
                 for size in SizeClass::ALL {
                     let r = island_rect(monitor, scale, &cfg, size);
                     assert_eq!(frame.union(&r), frame, "{shape:?} {scale} {size:?}");
                 }
-                let open = island_rect(monitor, scale, &cfg, SizeClass::Expanded);
+                let open = with_nav(island_rect(monitor, scale, &cfg, SizeClass::Expanded), scale);
                 // No more than that: open, it catches the clicks on all of it.
                 assert_eq!((frame.left, frame.right, frame.bottom), (open.left, open.right, open.bottom), "{shape:?} {scale}");
                 assert_eq!(frame.top, monitor.top, "the slim line is at the very top");
@@ -258,39 +298,39 @@ mod tests {
 
     #[test]
     fn the_idle_island_is_never_larger_than_the_closed_one() {
-        let floating = IslandCfg { shape: Shape::Floating, ..IslandCfg::default() };
-        assert_eq!(island_size_dip(&floating, SizeClass::Idle), (148.0, 30.0));
-        assert_eq!(island_size_dip(&IslandCfg::default(), SizeClass::Idle), (172.0, 30.0));
+        let floating = IslandCfg { shape: Shape::Floating, ..notch() };
+        assert_eq!(island_size_dip(&floating, SizeClass::Idle), (190.0, 34.0));
+        assert_eq!(island_size_dip(&notch(), SizeClass::Idle), (200.0, 34.0));
         let small = IslandCfg { collapsed_w: 140.0, collapsed_h: 26.0, ..floating };
         assert_eq!(island_size_dip(&small, SizeClass::Idle), (140.0, 26.0));
     }
 
     #[test]
     fn clock_size_scales_the_idle_island_and_clamps_out_of_range_values() {
-        let base = IslandCfg { shape: Shape::Floating, ..IslandCfg::default() };
+        let base = IslandCfg { shape: Shape::Floating, ..notch() };
         // Default 100% and values below 100% clamp to 1.0 and keep default identity.
         assert_eq!(IslandCfg { clock_size: 50.0, ..base.clone() }.clock_scale(), 1.0);
-        assert_eq!(island_size_dip(&IslandCfg { clock_size: 50.0, ..base.clone() }, SizeClass::Idle), (148.0, 30.0));
+        assert_eq!(island_size_dip(&IslandCfg { clock_size: 50.0, ..base.clone() }, SizeClass::Idle), (190.0, 34.0));
         // 125% and 150% grow past default collapsed_w/collapsed_h without clipping.
         let s125 = IslandCfg { clock_size: 125.0, ..base.clone() };
-        assert_eq!(island_size_dip(&s125, SizeClass::Idle), (185.0, 37.5));
+        assert_eq!(island_size_dip(&s125, SizeClass::Idle), (237.5, 52.5));
         assert!(island_size_dip(&s125, SizeClass::Idle).1 > s125.collapsed_h);
         let s150 = IslandCfg { clock_size: 150.0, ..base.clone() };
-        assert_eq!(island_size_dip(&s150, SizeClass::Idle), (222.0, 45.0));
+        assert_eq!(island_size_dip(&s150, SizeClass::Idle), (285.0, 63.0));
         assert!(island_size_dip(&s150, SizeClass::Idle).0 > s150.collapsed_w);
         assert!(island_size_dip(&s150, SizeClass::Idle).1 > s150.collapsed_h);
         // Values above 150% clamp to 1.5.
         assert_eq!(IslandCfg { clock_size: 250.0, ..base.clone() }.clock_scale(), 1.5);
-        assert_eq!(island_size_dip(&IslandCfg { clock_size: 250.0, ..base }, SizeClass::Idle), (222.0, 45.0));
+        assert_eq!(island_size_dip(&IslandCfg { clock_size: 250.0, ..base }, SizeClass::Idle), (285.0, 63.0));
         // Hanging shape keeps both shoulders on top of the scaled body.
-        let hang150 = IslandCfg { shape: Shape::Hanging, clock_size: 150.0, ..IslandCfg::default() };
-        assert_eq!(island_size_dip(&hang150, SizeClass::Idle), (222.0 + 2.0 * SHOULDER_DIP, 45.0));
+        let hang150 = IslandCfg { shape: Shape::Hanging, clock_size: 150.0, ..notch() };
+        assert_eq!(island_size_dip(&hang150, SizeClass::Idle), (285.0 + 2.0 * SHOULDER_DIP, 63.0));
     }
 
     #[test]
     fn slim_hugs_top_edge_even_when_floating() {
         let m = RectI { left: 0, top: 0, right: 1920, bottom: 1080 };
-        let cfg = IslandCfg::default();
+        let cfg = notch();
         let r = island_rect(m, 1.25, &cfg, SizeClass::Slim);
         assert_eq!((r.width(), r.height(), r.top), (150, 8, 0));
         assert_eq!(corner_radius(&cfg, SizeClass::Slim, 1.25), 3.75);
@@ -299,7 +339,7 @@ mod tests {
     #[test]
     fn the_kept_room_is_the_screen_wide_strip_down_to_the_closed_island_and_a_gap() {
         let m = RectI { left: -1920, top: 0, right: 0, bottom: 1080 };
-        let cfg = IslandCfg { shape: Shape::Floating, ..Default::default() };
+        let cfg = IslandCfg { shape: Shape::Floating, ..notch() };
         let closed = island_rect(m, 1.5, &cfg, SizeClass::Collapsed);
         let strip = reserved_strip(m, 1.5, &cfg);
         assert_eq!((strip.left, strip.top, strip.right), (-1920, 0, 0));
@@ -318,7 +358,7 @@ mod tests {
 
     #[test]
     fn the_closed_island_with_a_song_title_is_wider_but_never_wider_than_open() {
-        let cfg = IslandCfg::default();
+        let cfg = notch();
         assert_eq!(island_size_dip(&cfg, SizeClass::Music), (cfg.collapsed_w + MUSIC_TITLE_W, cfg.collapsed_h));
         let narrow = IslandCfg { expanded_w: OPEN_WIDTH_MIN, collapsed_w: 500.0, ..cfg.clone() };
         assert_eq!(island_size_dip(&narrow, SizeClass::Music).0, OPEN_WIDTH_MIN);
@@ -328,7 +368,7 @@ mod tests {
     #[test]
     fn collapsed_floating_is_centred_with_offset_at_150pct() {
         let m = RectI { left: 0, top: 0, right: 2560, bottom: 1600 };
-        let cfg = IslandCfg { shape: Shape::Floating, ..Default::default() };
+        let cfg = IslandCfg { shape: Shape::Floating, ..notch() };
         let r = island_rect(m, 1.5, &cfg, SizeClass::Collapsed);
         assert_eq!((r.width(), r.height(), r.top), (300, 51, 12));
         assert_eq!(r.left, (2560 - 300) / 2);
@@ -337,7 +377,7 @@ mod tests {
     #[test]
     fn hanging_touches_top_on_secondary_monitor() {
         let m = RectI { left: -1920, top: -200, right: 0, bottom: 880 };
-        let cfg = IslandCfg { shape: Shape::Hanging, ..Default::default() };
+        let cfg = IslandCfg { shape: Shape::Hanging, ..notch() };
         let r = island_rect(m, 1.0, &cfg, SizeClass::Expanded);
         assert_eq!(r.top, -200);
         assert_eq!(r.left, -1920 + (1920 - 560) / 2);
@@ -345,19 +385,19 @@ mod tests {
 
     #[test]
     fn popups_are_smaller_than_the_open_island_and_a_level_smallest() {
-        let cfg = IslandCfg { shape: Shape::Floating, ..IslandCfg::default() };
+        let cfg = IslandCfg { shape: Shape::Floating, ..notch() };
         assert_eq!(island_size_dip(&cfg, SizeClass::Level), (230.0, 38.0));
         assert_eq!(island_size_dip(&cfg, SizeClass::Popup), (380.0, 60.0));
         // A hanging notch's shoulders come on top.
-        assert_eq!(island_size_dip(&IslandCfg::default(), SizeClass::Level).0, 254.0);
+        assert_eq!(island_size_dip(&notch(), SizeClass::Level).0, 254.0);
     }
 
     #[test]
     fn radius_scales_and_never_exceeds_half_height() {
-        let cfg = IslandCfg::default();
+        let cfg = notch();
         assert_eq!(corner_radius(&cfg, SizeClass::Collapsed, 2.0), 34.0);
         assert_eq!(corner_radius(&cfg, SizeClass::Popup, 1.0), 28.0);
-        let tall = IslandCfg { radius_collapsed: 99.0, ..Default::default() };
+        let tall = IslandCfg { radius_collapsed: 99.0, ..notch() };
         assert_eq!(corner_radius(&tall, SizeClass::Collapsed, 1.0), 17.0);
     }
 
@@ -374,8 +414,8 @@ mod tests {
 
     #[test]
     fn shoulders_only_on_a_hanging_notch_that_is_not_slim() {
-        let hang = IslandCfg { shape: Shape::Hanging, ..Default::default() };
-        let float = IslandCfg { shape: Shape::Floating, ..Default::default() };
+        let hang = IslandCfg { shape: Shape::Hanging, ..notch() };
+        let float = IslandCfg { shape: Shape::Floating, ..notch() };
         assert_eq!(shoulder_dip(&hang, SizeClass::Collapsed), SHOULDER_DIP);
         assert_eq!(shoulder_dip(&hang, SizeClass::Expanded), SHOULDER_DIP);
         assert_eq!(shoulder_dip(&hang, SizeClass::Slim), 0.0);
@@ -383,13 +423,22 @@ mod tests {
     }
 
     #[test]
-    fn default_shape_is_the_hanging_notch() {
-        assert_eq!(IslandCfg::default().shape, Shape::Hanging);
+    fn the_island_floats_clear_of_the_edge_by_default() {
+        let cfg = IslandCfg::default();
+        assert_eq!((cfg.shape, cfg.top_offset), (Shape::Floating, 12.0));
+    }
+
+    #[test]
+    fn the_sections_islet_is_below_the_open_island_and_never_wider() {
+        let nav = nav_rect_dip(&IslandCfg::default());
+        assert_eq!((nav.x, nav.y, nav.w), (20.0, 312.0, 720.0));
+        let narrow = nav_rect_dip(&IslandCfg { expanded_w: OPEN_WIDTH_MIN, ..notch() });
+        assert_eq!((narrow.x, narrow.w), (SHOULDER_DIP, OPEN_WIDTH_MIN - 2.0 * SHOULDER_DIP));
     }
 
     #[test]
     fn the_open_island_is_never_too_narrow_for_its_tabs() {
-        let width = |w| island_size_dip(&IslandCfg { expanded_w: w, ..IslandCfg::default() }, SizeClass::Expanded).0;
+        let width = |w| island_size_dip(&IslandCfg { expanded_w: w, ..notch() }, SizeClass::Expanded).0;
         assert_eq!((width(440.0), width(560.0), width(800.0)), (OPEN_WIDTH_MIN, 560.0, 800.0));
     }
 }

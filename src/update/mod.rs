@@ -20,9 +20,23 @@ use crate::store::STORE;
 use crate::window::tray::TrayCommand;
 use offer::{Found, Offer};
 
-pub const PAGE: &str = "https://github.com/Rover1218/PixelPerch";
-/// Where people can support the project with a coffee or a monthly amount.
-pub const SPONSOR: &str = "https://github.com/sponsors/Rover1218";
+/// This copy has changes of its own, which the project's releases would
+/// undo: it neither looks for updates nor installs them.
+const PERSONAL: bool = true;
+
+/// What Settings and the setup call this version: the number of its release
+/// (`shore-10` is "10"), which the build on GitHub gives; else the crate's.
+pub fn version_name() -> &'static str {
+    named(option_env!("SHORE_BUILD"))
+}
+
+fn named(build: Option<&'static str>) -> &'static str {
+    build.filter(|b| !b.is_empty()).unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+pub const PAGE: &str = "https://github.com/tarikokutan-debug/shore";
+/// Every version of this copy, the newest first.
+const RELEASES: &str = "https://github.com/tarikokutan-debug/shore/releases";
 /// Where the newest release keeps its files. Set while building to try
 /// updates without GitHub.
 const FEED: &str = match option_env!("PIXELPERCH_FEED") {
@@ -58,7 +72,7 @@ fn folder() -> PathBuf {
 
 /// UI thread: starts looking, or only when asked to (`by_itself` off).
 pub fn sync(by_itself: bool, tx: &EventSender) {
-    if STORE {
+    if STORE || PERSONAL {
         return;
     }
     TO_APP.set(Some(tx.clone()));
@@ -83,6 +97,9 @@ pub fn status() -> Status {
 pub fn check_now() {
     if STORE {
         return crate::controls::system::open("ms-windows-store://downloadsandupdates");
+    }
+    if PERSONAL {
+        return crate::controls::system::open(RELEASES);
     }
     let sent = THREAD.with_borrow(|t| t.as_ref().is_some_and(|(_, ask)| ask.send(()).is_ok()));
     if sent && !matches!(status(), Status::Ready(_)) {
@@ -219,6 +236,13 @@ pub fn finish() -> Option<Finished> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_is_called_by_its_number() {
+        assert_eq!(named(Some("10")), "10");
+        assert_eq!(named(Some("")), env!("CARGO_PKG_VERSION"));
+        assert_eq!(named(None), env!("CARGO_PKG_VERSION"));
+    }
 
     fn offer() -> Offer {
         let json = serde_json::from_str(offer::SIGNED).unwrap();

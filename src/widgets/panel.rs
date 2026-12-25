@@ -8,8 +8,11 @@ use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 
 use super::drives::{self, Drive, LINE_H};
 use super::sky::{self, Sky};
+use super::turkey::{self, Rates};
 use super::timer::{self, State, Timer, left_text, now_ms};
 use super::weather::{self, DAYS, DayAhead, Report, Trouble, degrees, degrees_unit};
+use crate::calendar::dates::Day;
+use crate::calendar::remind;
 use crate::config::{Rgba, TempUnit, Theme};
 use crate::events::AppEvent;
 use crate::i18n::{tr, trf};
@@ -47,6 +50,10 @@ const CARD_RADIUS: f32 = 9.0;
 const CARD_SIDE: f32 = 10.0;
 const CARD_SIDE_NARROW: f32 = 4.0;
 const DRIVES_HEAD: f32 = 22.0;
+/// The tile for Turkey under the drives: its edge, and its two parts.
+const LOCAL_PAD: f32 = 10.0;
+const RATES_H: f32 = 32.0;
+const PRAYERS_H: f32 = 46.0;
 const TICK_MS: u32 = 1000;
 const FRESH_MS: u64 = 30 * 60_000;
 /// After a failure, opening the tab again tries once more.
@@ -87,6 +94,12 @@ pub struct WidgetsPanel {
     asked: Option<u64>,
     waiting: bool,
     drives: Vec<Drive>,
+    show_rates: bool,
+    show_prayers: bool,
+    rates: Option<Rates>,
+    /// When the rates were last asked for, and whether that failed.
+    rates_asked: Option<u64>,
+    rates_failed: bool,
     timer: Timer,
     popups: Vec<PopupKind>,
 }
@@ -128,6 +141,20 @@ fn columns(area: RectF) -> (RectF, RectF, RectF) {
     (weather, drives, timer)
 }
 
+/// The room under the drives for what is switched on for Turkey, and what
+/// is left for the drives.
+fn with_local(r: RectF, rates: bool, prayers: bool) -> (RectF, Option<RectF>) {
+    let inside = match (rates, prayers) {
+        (false, false) => return (r, None),
+        (true, false) => RATES_H,
+        (false, true) => PRAYERS_H,
+        (true, true) => RATES_H + GAP + PRAYERS_H,
+    };
+    let h = inside + 2.0 * LOCAL_PAD;
+    let drives = RectF { h: (r.h - h - GAP).max(0.0), ..r };
+    (drives, Some(RectF { y: r.y + r.h - h, h, ..r }))
+}
+
 /// One column of minutes when each is tall enough to click, else two.
 fn minute_columns(inner: RectF) -> usize {
     let n = MINUTES.len() as f32;
@@ -167,6 +194,7 @@ impl WidgetsPanel {
     fn follow(&mut self, ctx: &Ctx) {
         let w = &ctx.cfg.widgets;
         self.units = w.units;
+        (self.show_rates, self.show_prayers) = (w.rates, w.prayers);
         if self.place != w.place.trim() {
             self.place = w.place.trim().to_string();
             self.report = None;
@@ -176,6 +204,10 @@ impl WidgetsPanel {
     }
 
     fn ask(&mut self, ctx: &Ctx) {
+        if self.show_rates && stale(self.rates_asked, self.rates_failed, now_ms()) {
+            self.rates_asked = Some(now_ms());
+            turkey::fetch_rates(ctx.tx.clone());
+        }
         if self.place.is_empty() || !stale(self.asked, self.trouble.is_some(), now_ms()) {
             return;
         }
@@ -273,11 +305,64 @@ impl WidgetsPanel {
             let side = if wide { CARD_SIDE } else { CARD_SIDE_NARROW };
             let top = card.y + (card.h - LINE_H) / 2.0;
             let line = RectF { x: card.x + side, y: top, w: card.w - 2.0 * side, h: 16.0 };
-            let name = if wide { trf("Drive {}", &[&d.letter]) } else { d.letter.to_string() };
             let free = if wide { trf("{} free", &[&d.free]) } else { d.free.clone() };
+            let named = trf("Drive {}", &[&d.letter]);
+            // On a narrow island the letter alone leaves room for what is free.
+            let room = p.text_width(&named, &style(11.5, 400, theme.text)) + p.text_width(&free, &right) + 6.0 <= line.w;
+            let name = if wide && room { named } else { d.letter.to_string() };
             p.text(&name, line, &style(11.5, 400, theme.text));
             p.text(&free, line, &right);
             p.progress(RectF { y: top + LINE_H - 6.0, h: 4.0, ..line }, d.value, theme.accent);
+        }
+    }
+
+    /// Exchange rates and prayer times, whichever are switched on.
+    fn draw_local(&self, p: &mut Painter, r: RectF, today: Day, minute: i64) {
+        let theme = p.theme.clone();
+        p.round_rect(r, RADIUS, faint(theme.text, TILE_ALPHA));
+        let mut r = RectF { x: r.x + PAD, y: r.y + LOCAL_PAD, w: r.w - 2.0 * PAD, h: r.h - 2.0 * LOCAL_PAD };
+        let small = style(10.5, 400, theme.subtext);
+        if self.show_rates {
+            let note = match &self.rates {
+                Some(v) => {
+                    for (i, (sign, v)) in [('$', v.usd), ('€', v.eur)].into_iter().enumerate() {
+                        let half = RectF { x: r.x + i as f32 * r.w / 2.0, w: r.w / 2.0, h: 18.0, ..r };
+                        p.text(&format!("{sign} {}", turkey::money(v)), half, &style(13.0, 600, theme.text));
+                    }
+                    trf("Central bank, {}", &[&v.day])
+                }
+                None => {
+                    p.text(tr("Exchange rates"), RectF { h: 18.0, ..r }, &style(12.5, 600, theme.text));
+                    let words = if self.rates_failed { tr("The bank didn't answer") } else { tr("Asking…") };
+                    words.to_string()
+                }
+            };
+            p.text(&note, RectF { y: r.y + 18.0, h: 14.0, ..r }, &small);
+            r.y += RATES_H + GAP;
+        }
+        if !self.show_prayers {
+            return;
+        }
+        let Some(at) = turkey::province(&self.place) else {
+            p.text(tr("Prayer times"), RectF { h: 18.0, ..r }, &style(12.5, 600, theme.text));
+            p.text(tr("Type your province as the weather's place"), RectF { y: r.y + 18.0, h: 28.0, ..r }, &small);
+            return;
+        };
+        let clock = |t: i64| format!("{:02}:{:02}", t.div_euclid(60).rem_euclid(24), t.rem_euclid(60));
+        let (times, next) = turkey::shown(today, minute, at);
+        // Each with its name, down two columns; the next one stands out.
+        let gap = if r.w < 140.0 { 8.0 } else { 14.0 };
+        let (w, h) = ((r.w - gap) / 2.0, PRAYERS_H / 3.0);
+        // All in one size, smaller on a narrow island.
+        let bold = style(11.0, 700, theme.text);
+        let need = (0..times.len()).map(|i| p.text_width(tr(turkey::NAMES[i]), &bold) + p.text_width(&clock(times[i]), &bold) + 4.0).fold(1.0, f32::max);
+        let size = (22.0 * (w / need).min(1.0)).floor().max(16.0) / 2.0;
+        for (i, t) in times.into_iter().enumerate() {
+            let cell = RectF { x: r.x + (i / 3) as f32 * (w + gap), y: r.y + (i % 3) as f32 * h, w, h };
+            let st = if i == next { style(size, 700, theme.accent) } else { style(size, 400, theme.text) };
+            let at = p.text_width(&clock(t), &st).ceil();
+            p.text_fit(tr(turkey::NAMES[i]), RectF { w: w - at - 3.0, ..cell }, &st);
+            p.text(&clock(t), cell, &TextStyle { align: Align::Right, ..st });
         }
     }
 
@@ -328,7 +413,7 @@ impl WidgetsPanel {
         p.round_rect(r, RADIUS, faint(theme.text, TILE_ALPHA));
         let inner = r.inset(PAD);
         let mid = |size, weight, color| TextStyle { align: Align::Center, ..style(size, weight, color) };
-        p.text(tr("Timer"), RectF { h: 18.0, ..inner }, &mid(13.0, 600, theme.text));
+        p.text_fit(tr("Timer"), RectF { h: 18.0, ..inner }, &mid(13.0, 600, theme.text));
         let list = minute_columns(inner) == 1;
         for (m, b) in MINUTES.into_iter().zip(minute_rows(inner)) {
             p.round_rect(b, (b.h / 2.0).min(14.0), faint(theme.text, BUTTON_ALPHA));
@@ -375,7 +460,11 @@ impl Panel for WidgetsPanel {
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
         let (weather, drives, timer) = columns(area);
         self.draw_weather(p, weather, hits);
+        let (drives, local) = with_local(drives, self.show_rates, self.show_prayers);
         self.draw_drives(p, drives, hits);
+        if let Some(r) = local {
+            self.draw_local(p, r, Day::today(), remind::now().rem_euclid(24 * 60));
+        }
         self.draw_timer(p, timer, hits);
     }
 
@@ -425,6 +514,12 @@ impl Panel for WidgetsPanel {
                     }
                     Err(t) => self.trouble = Some(*t),
                 }
+                true
+            }
+            AppEvent::Rates(got) => {
+                self.rates_failed = got.is_none();
+                // Old ones say their day: better than none.
+                self.rates = got.clone().or(self.rates.take());
                 true
             }
             AppEvent::TimerEnded(run) => {
@@ -555,6 +650,33 @@ mod tests {
         let quarter = arc(0.0, 0.0, 10.0, 0.25);
         assert!(near(quarter[0], 0.0, -10.0) && near(*quarter.last().unwrap(), 10.0, 0.0));
         assert!(near(*arc(0.0, 0.0, 10.0, 1.0).last().unwrap(), 0.0, -10.0));
+    }
+
+    #[test]
+    fn what_is_for_turkey_sits_under_the_drives_and_only_when_on() {
+        let r = RectF { x: 0.0, y: 0.0, w: 160.0, h: 202.0 };
+        assert_eq!(super::with_local(r, false, false), (r, None));
+        for (rates, prayers) in [(true, false), (false, true), (true, true)] {
+            let (drives, local) = super::with_local(r, rates, prayers);
+            let local = local.unwrap();
+            assert!((local.y + local.h - r.h).abs() < 0.01 && drives.h + super::GAP <= local.y + 0.01);
+            assert!(drives.h >= 2.0 * super::PAD + super::DRIVES_HEAD + super::LINE_H, "a drive still fits");
+        }
+    }
+
+    #[test]
+    #[ignore = "a picture for the README"]
+    fn turkish_picture_widgets() {
+        use crate::i18n::made_up as word;
+        use super::super::sky::Sky;
+        crate::i18n::set_for_pictures();
+        let day = |n: u8, sky, high, low| DayAhead { day: Day { year: 2026, month: 12, day: n }, sky, high, low };
+        let days = vec![day(23, Sky::Partly, 11.0, 6.0), day(24, Sky::Clear, 12.0, 5.0), day(25, Sky::Rain, 9.0, 6.0), day(26, Sky::Cloudy, 8.0, 4.0)];
+        let report = Report { place: word("İstanbul", "Istanbul").into(), country: "TR".into(), now: 10.0, feels: 8.0, sky: Sky::Partly, words: "Partly cloudy", is_day: true, days };
+        let mut w = WidgetsPanel { report: Some(report), place: "İstanbul".into(), show_rates: true, show_prayers: true, ..WidgetsPanel::new() };
+        w.rates = Some(Rates { day: "22.12".into(), usd: 51.47, eur: 60.12 });
+        w.drives = vec![Drive { letter: 'C', free: "182 GB".into(), value: 0.62 }, Drive { letter: 'D', free: "640 GB".into(), value: 0.34 }];
+        crate::ui::painter::shot::tab_as("tr-widgets", PanelId::Widgets, |p, area, hits| w.draw(p, area, hits));
     }
 
     #[test]

@@ -3,10 +3,11 @@
 
 use std::ops::Range;
 
-use crate::config::{Backdrop, Rgba, BarApps, BatteryOpens, QuickButton, StartLogo, BarEdge, BarHide, BarMonitors, BarShape, BarSpeed, BarWidth, Config, Dodge, FollowMode, Idle, PANELS, Shape, SortBy, VerticalAlign, with_panel};
+use crate::config::{Backdrop, Rgba, BarApps, BatteryOpens, QuickButton, StartLogo, BarEdge, BarHide, BarMonitors, BarShape, BarSpeed, BarWidth, City, Config, Roofline, TaskbarCfg, Dodge, FollowMode, Idle, LEVEL_MIN, PANELS, Shape, SortBy, VerticalAlign, with_panel};
 use crate::i18n::Lang;
 use crate::layout::{OPEN_WIDTH_MIN, SLIM_H_MAX, SLIM_H_MIN};
 use crate::panels::PanelId;
+use crate::settings::edit::toml_string;
 use crate::window::hotkeys::Hotkey;
 
 /// What to say about a tab besides its name.
@@ -33,6 +34,8 @@ pub enum Control {
     Panel(&'static str),
     /// Theme cards with colour swatches (top-level `theme`).
     Themes,
+    /// The dock's top edge as chips: the theme's, classic, or a city.
+    Skylines,
     /// Apps whose copies the clipboard skips, as chips; × keeps them again.
     Skipped,
     /// Muted apps as chips; × unmutes.
@@ -47,6 +50,8 @@ pub enum Control {
     AiAssistants,
     /// Assistants found on this PC, and Paste link.
     AiAdd,
+    /// Which of the user's own "Start work" opens.
+    AiWork,
     /// The music player the island follows.
     Player,
     /// The languages as chips (`general.language`).
@@ -79,6 +84,7 @@ impl Control {
         matches!(
             self,
             Control::Themes
+                | Control::Skylines
                 | Control::Muted
                 | Control::Skipped
                 | Control::DataFolder
@@ -87,6 +93,7 @@ impl Control {
                 | Control::Language
                 | Control::AiAssistants
                 | Control::AiAdd
+                | Control::AiWork
                 | Control::Player
         )
     }
@@ -138,11 +145,10 @@ pub fn pages() -> Vec<Page> {
         Page {
             title: k!("General"),
             glyph: '\u{E713}',
-            subtitle: k!("Startup, updates and where the island shows"),
+            subtitle: k!("Startup and where the island shows"),
             colour: Rgba(0x8A, 0x8F, 0x98, 0xFF),
             rows: vec![
-                row(k!("Start with Windows"), k!("Open PixelPerch when you sign in"), toggle("general", "start_with_windows", |c| c.general.start_with_windows)),
-                row(k!("Look for updates"), k!("On GitHub, every 10 minutes; they are installed when you say so"), toggle("general", "updates", |c| c.general.updates)),
+                row(k!("Start with Windows"), k!("Open Shore when you sign in"), toggle("general", "start_with_windows", |c| c.general.start_with_windows)),
                 row(
                     k!("Show tray icon"),
                     k!("Without it, right-click the island for Settings and Quit"),
@@ -176,7 +182,7 @@ pub fn pages() -> Vec<Page> {
                 row(k!("Thin line thickness"), k!("How thick the line is over maximised windows"), slider("island", "slim_h", SLIM_H_MIN, SLIM_H_MAX, 1.0, "", |c| c.island.slim_h.clamp(SLIM_H_MIN, SLIM_H_MAX))),
                 row(
                     k!("When nothing is playing"),
-                    k!("What the closed island shows"),
+                    k!("What the closed island shows; no clock while the dock has one"),
                     Control::Choice {
                         table: "island",
                         key: "idle",
@@ -205,10 +211,11 @@ pub fn pages() -> Vec<Page> {
         Page {
             title: k!("Appearance"),
             glyph: '\u{E790}',
-            subtitle: k!("Theme, shape and size of the island"),
+            subtitle: k!("The dock's skyline, colours, shape and size"),
             colour: Rgba(0xC9, 0x4F, 0xE0, 0xFF),
             rows: vec![
-                row(k!("Theme"), k!("Colours of the island"), Control::Themes),
+                row(k!("Dock skyline"), k!("Classic is a straight edge. Each goes with the colours of any theme."), Control::Skylines),
+                row(k!("Theme"), k!("Colours of the island and the dock"), Control::Themes),
                 row(
                     k!("Windows accent colour"),
                     k!("Themes without an accent of their own use it, and follow when it changes"),
@@ -233,7 +240,7 @@ pub fn pages() -> Vec<Page> {
                 row(k!("Closed width"), "", slider("island", "collapsed_w", 140.0, 320.0, 2.0, "", |c| c.island.collapsed_w)).apart(),
                 row(k!("Closed height"), "", slider("island", "collapsed_h", 26.0, 44.0, 1.0, "", |c| c.island.collapsed_h)),
                 row(k!("Clock size"), "", slider("island", "clock_size", crate::config::CLOCK_SIZE_MIN, crate::config::CLOCK_SIZE_MAX, 5.0, "%", |c| c.island.clock_size)),
-                row(k!("Open width"), "", slider("island", "expanded_w", OPEN_WIDTH_MIN, 800.0, 10.0, "", |c| c.island.expanded_w)),
+                row(k!("Open width"), "", slider("island", "expanded_w", OPEN_WIDTH_MIN, 1000.0, 10.0, "", |c| c.island.expanded_w)),
                 row(k!("Open height"), "", slider("island", "expanded_h", 200.0, 400.0, 10.0, "", |c| c.island.expanded_h)),
                 row(k!("Closed corners"), "", slider("island", "radius_collapsed", 4.0, 22.0, 1.0, "", |c| c.island.radius_collapsed)).apart(),
                 row(k!("Open corners"), "", slider("island", "radius_expanded", 12.0, 40.0, 1.0, "", |c| c.island.radius_expanded)),
@@ -249,6 +256,9 @@ pub fn pages() -> Vec<Page> {
                 row(k!("Open after hovering"), k!("How long the pointer rests before it opens"), slider("island", "hover_delay_ms", 0.0, 1000.0, 50.0, " ms", |c| c.island.hover_delay_ms as f32)),
                 row(k!("Close after leaving"), "", slider("island", "collapse_delay_ms", 100.0, 1500.0, 50.0, " ms", |c| c.island.collapse_delay_ms as f32)),
                 row(k!("Popup time"), k!("How long volume, caps lock… popups stay"), slider("popups", "duration_ms", 800.0, 5000.0, 100.0, " ms", |c| c.popups.duration_ms as f32)),
+                row(k!("Day brightness"), k!("The sun under Brightness in Quick Controls; for every screen"), slider("controls", "day", LEVEL_MIN, 100.0, 5.0, "%", |c| c.controls.day)).apart(),
+                row(k!("Evening brightness"), k!("The moon beside it"), slider("controls", "evening", LEVEL_MIN, 100.0, 5.0, "%", |c| c.controls.evening)),
+                row(k!("Presentation brightness"), k!("The screen beside it"), slider("controls", "presentation", LEVEL_MIN, 100.0, 5.0, "%", |c| c.controls.presentation)),
             ],
         },
         Page {
@@ -264,17 +274,16 @@ pub fn pages() -> Vec<Page> {
                 row(k!("Bluetooth devices"), "", toggle("popups", "bluetooth", |c| c.popups.bluetooth)),
                 row(k!("Bluetooth devices disconnecting"), "", toggle("popups", "bluetooth_gone", |c| c.popups.bluetooth_gone)),
                 row(k!("Wi-Fi"), k!("When a network connects or disconnects"), toggle("popups", "wifi", |c| c.popups.wifi)),
-                row(k!("Notifications"), k!("New notifications drop down from the island"), toggle("popups", "notifications", |c| c.popups.notifications)),
             ],
         },
         Page {
             title: k!("Taskbar"),
             glyph: '\u{E75B}',
-            subtitle: k!("PixelPerch's own dock"),
+            subtitle: k!("Shore's own dock"),
             colour: Rgba(0x2F, 0x7F, 0xEA, 0xFF),
             rows: vec![
                 row(
-                    k!("Use PixelPerch's taskbar"),
+                    k!("Use Shore's taskbar"),
                     k!("Hides Windows' taskbar while on. Right-click the dock for Show Windows taskbar."),
                     toggle("taskbar", "enabled", |c| c.taskbar.enabled),
                 ),
@@ -284,7 +293,7 @@ pub fn pages() -> Vec<Page> {
                     Control::Choice {
                         table: "taskbar",
                         key: "shape",
-                        options: &[("notch", k!("Notch")), ("island", k!("Island"))],
+                        options: &[("notch", k!("Notch")), ("island", k!("Three islets"))],
                         get: |c| match c.taskbar.shape {
                             BarShape::Notch => "notch",
                             BarShape::Island => "island",
@@ -403,8 +412,9 @@ pub fn pages() -> Vec<Page> {
                         get: |c| if c.taskbar.start_logo == StartLogo::Windows { "windows" } else { "accent" },
                     },
                 ),
+                row(k!("Shore's own Start"), k!("Off: the button opens Windows' Start, as the Windows key always does"), toggle("taskbar", "own_start", |c| c.taskbar.own_start)),
                 row(k!("Start on the dock"), k!("Off: the Windows key still opens Start"), toggle("taskbar", "start", |c| c.taskbar.start)),
-                row(k!("Search on the dock"), k!("Opens Windows' search"), toggle("taskbar", "search", |c| c.taskbar.search)),
+                row(k!("Search on the dock"), k!("Opens Shore's Start, ready to type; without that, Windows' search"), toggle("taskbar", "search", |c| c.taskbar.search)),
                 row(k!("Microphone on the dock"), k!("Shows when it's muted or in use; a click opens its settings"), toggle("taskbar", "mic", |c| c.taskbar.mic)),
                 row(k!("Network on the dock"), k!("Wi-Fi or cable; a click shows how fast it is"), toggle("taskbar", "network", |c| c.taskbar.network)),
                 row(k!("Network speed always shown"), k!("Down and up beside the icon, every second"), toggle("taskbar", "net_speed", |c| c.taskbar.net_speed)),
@@ -412,7 +422,7 @@ pub fn pages() -> Vec<Page> {
                 row(k!("Keyboard language"), k!("Shown when you have more than one; a click switches"), toggle("taskbar", "language", |c| c.taskbar.language)),
                 row(
                     k!("Battery opens"),
-                    k!("PixelPerch's controls on the island, or Windows' quick settings"),
+                    k!("Shore's controls on the island, or Windows' quick settings"),
                     Control::Choice {
                         table: "taskbar",
                         key: "battery",
@@ -434,7 +444,7 @@ pub fn pages() -> Vec<Page> {
                         },
                     },
                 ),
-                row(k!("Clock on the dock"), k!("The notch already shows the time when nothing is playing"), toggle("taskbar", "clock", |c| c.taskbar.clock)),
+                row(k!("Clock on the dock"), k!("Off: the closed notch shows the time instead"), toggle("taskbar", "clock", |c| c.taskbar.clock)),
                 row(k!("Volume with the wheel"), k!("Scroll over the dock to turn the volume"), toggle("taskbar", "wheel_volume", |c| c.taskbar.wheel_volume)),
                 row(k!("Show desktop"), k!("A thin strip at the end of the dock"), toggle("taskbar", "desktop", |c| c.taskbar.desktop)),
                 row(k!("Line on Show desktop"), k!("Without it, the strip lights up only under the pointer"), toggle("taskbar", "desktop_line", |c| c.taskbar.desktop_line)),
@@ -500,6 +510,8 @@ pub fn pages() -> Vec<Page> {
                             get: |c| c.widgets.units.name(),
                         },
                     ),
+                    row(k!("Exchange rates"), k!("Dollar and euro in the Widgets tab, asked from Turkey's central bank"), toggle("widgets", "rates", |c| c.widgets.rates)),
+                    row(k!("Prayer times"), k!("In the Widgets tab, for the province you typed for the weather; worked out on this PC"), toggle("widgets", "prayers", |c| c.widgets.prayers)),
                     row(k!("Task Manager rows"), k!("Apps listed in the Task Manager tab"), slider("taskmgr", "rows", 4.0, 12.0, 1.0, "", |c| c.taskmgr.rows as f32)).apart(),
                     row(
                         k!("Task Manager order"),
@@ -515,13 +527,14 @@ pub fn pages() -> Vec<Page> {
                 .collect(),
         },
         Page {
-            title: k!("AI"),
-            glyph: '\u{E99A}',
-            subtitle: k!("Which assistants the AI tab shows"),
+            title: k!("Apps"),
+            glyph: '\u{E71D}',
+            subtitle: k!("Which apps and websites the Apps tab shows"),
             colour: Rgba(0x6E, 0x5B, 0xF0, 0xFF),
             rows: vec![
-                row(k!("Assistants"), k!("Click one to show or hide it in the AI tab"), Control::AiAssistants),
-                row(k!("Add your own"), k!("AI apps on this PC, a website, or any program"), Control::AiAdd),
+                row(k!("In the tab"), k!("Your own with × to take them out; click an assistant to show or hide it"), Control::AiAssistants),
+                row(k!("Start work"), k!("One tile that opens all you choose here"), Control::AiWork),
+                row(k!("Add your own"), k!("Apps on this PC, a website, a program, a file or a folder"), Control::AiAdd),
             ],
         },
         Page {
@@ -549,6 +562,7 @@ pub fn pages() -> Vec<Page> {
             rows: vec![
                 row(k!("Your calendars"), k!("Google Calendar, Outlook or Todoist, by their secret link"), Control::Calendars),
                 row(k!("A note before events"), k!("On the island, 10 minutes before each one starts"), toggle("calendar", "notes", |c| c.calendar.notes)),
+                row(k!("Turkey's official holidays"), k!("On their days, with their eves"), toggle("calendar", "holidays", |c| c.calendar.holidays)),
             ],
         },
         Page {
@@ -564,23 +578,38 @@ pub fn pages() -> Vec<Page> {
                 row(k!("Apps not kept"), k!("Their copies stay out of the history"), Control::Skipped),
             ],
         },
-        Page {
-            title: k!("Notifications"),
-            glyph: '\u{EA8F}',
-            subtitle: k!("Windows notifications in the island"),
-            colour: Rgba(0x2E, 0xAD, 0x5B, 0xFF),
-            rows: vec![
-                row(k!("Show notifications"), k!("Mirror Windows notifications in the island"), toggle("notifications", "enabled", |c| c.notifications.enabled)),
-                row(
-                    k!("Pop up when Windows' banners are off"),
-                    k!("Turn off an app's banners in Windows to see it only here"),
-                    toggle("notifications", "without_banners", |c| c.notifications.without_banners),
-                ),
-                row(k!("Muted apps"), k!("These never pop up"), Control::Muted),
-            ],
-        },
-        Page { title: k!("Data & about"), glyph: '\u{E946}', subtitle: k!("Where things are kept, and the version"), colour: Rgba(0xA0, 0x71, 0x4F, 0xFF), rows: vec![row(k!("Data folder"), k!("Settings and clipboard history live here"), Control::DataFolder), row(k!("Updates"), "", Control::Updates)] },
+        Page { title: k!("Data & about"), glyph: '\u{E946}', subtitle: k!("Where things are kept, and the version"), colour: Rgba(0xA0, 0x71, 0x4F, 0xFF), rows: vec![row(k!("Data folder"), k!("Settings and clipboard history live here"), Control::DataFolder), row(k!("Version"), k!("Take a new one from GitHub. Started from its own folder, it takes these settings along."), Control::Updates)] },
     ]
+}
+
+/// The classic dock among the skylines.
+pub const CLASSIC: &str = "classic";
+
+/// The skylines to choose from: the theme's, none, and every city's.
+pub fn skylines() -> impl Iterator<Item = &'static str> {
+    [Roofline::THEME, CLASSIC].into_iter().chain(City::ALL.map(City::name))
+}
+
+pub fn chosen_skyline(t: &TaskbarCfg) -> &'static str {
+    if t.skyline { t.roofline.name() } else { CLASSIC }
+}
+
+/// The keys of `[taskbar]` that show the skyline `name`. A city stands only
+/// on islets, so choosing one also ends a notch or the full width.
+pub fn skyline_keys(name: &str, t: &TaskbarCfg) -> Vec<(&'static str, String)> {
+    if name == CLASSIC {
+        return vec![("skyline", "false".into())];
+    }
+    let mut keys = vec![("skyline", "true".into()), ("roofline", toml_string(name))];
+    if name != Roofline::THEME {
+        if t.shape == BarShape::Notch {
+            keys.push(("shape", toml_string("island")));
+        }
+        if t.width == BarWidth::Full {
+            keys.push(("width", toml_string("fit")));
+        }
+    }
+    keys
 }
 
 /// The `panels` list after switching `name` on or off; switched-on tabs go
@@ -661,8 +690,27 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            ["enabled", "shape", "width", "edge", "vertical_align", "autohide", "hide", "under", "monitors", "apps", "tray", "badges", "start_logo", "start", "search", "mic", "network", "net_speed", "sound", "language", "battery", "quick", "clock", "wheel_volume", "desktop", "desktop_line", "zoom", "speed", "height", "icons", "gap"]
+            ["enabled", "shape", "width", "edge", "vertical_align", "autohide", "hide", "under", "monitors", "apps", "tray", "badges", "start_logo", "own_start", "start", "search", "mic", "network", "net_speed", "sound", "language", "battery", "quick", "clock", "wheel_volume", "desktop", "desktop_line", "zoom", "speed", "height", "icons", "gap"]
         );
+    }
+
+    #[test]
+    fn every_skyline_can_be_chosen_and_left_again() {
+        let mut text = String::from("[taskbar]\nshape = \"notch\"\nwidth = \"full\"\n");
+        for name in skylines().chain([Roofline::THEME, CLASSIC, "tokyo", CLASSIC]) {
+            let before = crate::config::parse(&text).unwrap();
+            for (key, value) in skyline_keys(name, &before.taskbar) {
+                text = set_value(&text, "taskbar", key, &value);
+            }
+            let c = crate::config::parse(&text).unwrap();
+            assert_eq!(chosen_skyline(&c.taskbar), name);
+            assert_eq!(c.theme, before.theme, "the colours stay");
+            match City::ALL.into_iter().find(|t| t.name() == name) {
+                Some(city) => assert_eq!((c.skyline(), c.taskbar.shape, c.taskbar.width), (Some(city), BarShape::Island, BarWidth::Fit)),
+                None if name == CLASSIC => assert_eq!(c.skyline(), None),
+                None => {}
+            }
+        }
     }
 
     #[test]
@@ -692,11 +740,11 @@ mod tests {
 
     #[test]
     fn rows_are_grouped_into_cards() {
-        assert_eq!(cards_of("General"), [0..3, 3..8, 8..11, 11..12]);
-        // The theme cards stand alone; sizes and corners each have their own card.
-        assert_eq!(cards_of("Appearance"), [0..1, 1..5, 5..10, 10..13]);
-        let behaviour = cards_of("Behaviour");
-        assert_eq!((behaviour.len(), behaviour[0].clone()), (1, 0..3));
+        assert_eq!(cards_of("General"), [0..2, 2..7, 7..10, 10..11]);
+        // The skylines and the theme cards stand alone; sizes and corners each have their own card.
+        assert_eq!(cards_of("Appearance"), [0..1, 1..2, 2..6, 6..11, 11..14]);
+        // Times, then the brightness buttons of Quick Controls.
+        assert_eq!(cards_of("Behaviour"), [0..3, 3..6]);
         assert_eq!(cards_of("Data & about"), [0..1, 1..2]);
         let tabs = cards_of("Tabs");
         assert_eq!(tabs[0], 0..PANELS.len(), "tabs on and off share the first card");

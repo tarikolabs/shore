@@ -1,7 +1,5 @@
-# Checks every pull request for two things the PR template asks for:
-# the template's sections in the description, and no AI tools named as
-# co-authors in the commits. It reads only the PR's text and commit
-# messages; it never checks out or runs the PR's code.
+# Checks that every pull request keeps the template's sections in its
+# description. It reads only that text; it never checks out or runs the code.
 name: PR check
 
 on:
@@ -33,22 +31,3 @@ jobs:
             exit 1
           fi
           echo "The description follows the template."
-
-  coauthors:
-    name: No AI co-authors
-    runs-on: ubuntu-latest
-    steps:
-      - name: Commit messages name no AI tools as co-authors
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          found=$(gh api "repos/$REPO/pulls/$PR/commits" --paginate --jq '.[].commit.message' \
-            | grep -iE '^co-authored-by:.*(claude|anthropic|copilot|chatgpt|openai|gemini|cursor|codex|devin)' || true)
-          if [ -n "$found" ]; then
-            echo "$found"
-            echo "::error::A commit names an AI tool as co-author. Please remove those Co-Authored-By lines (for example with git rebase -i and reword) and push again."
-            exit 1
-          fi
-          echo "No AI co-authors."

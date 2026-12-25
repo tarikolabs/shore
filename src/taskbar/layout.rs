@@ -18,8 +18,9 @@ pub const TRAY_W: f32 = 30.0;
 /// Battery icon and percentage, side by side (stacked on a vertical dock).
 pub const BATTERY_LEN: f32 = 62.0;
 pub const BATTERY_LEN_V: f32 = 40.0;
-/// Time over date (the short two-line clock on a vertical dock).
-pub const CLOCK_LEN: f32 = 74.0;
+/// The date and the time in two boxes of one size, side by side (over each
+/// other, with the short date, on a vertical dock).
+pub const CLOCK_LEN: f32 = 150.0;
 pub const CLOCK_LEN_V: f32 = 40.0;
 /// The keyboard language: three letters over two (one line down a side).
 pub const LANG_LEN: f32 = 48.0;
@@ -32,6 +33,12 @@ pub const SPEED_LEN_V: f32 = 34.0;
 pub const SPEED_ALONE_LEN: f32 = 52.0;
 /// The strip that shows the desktop, at the very end.
 pub const DESKTOP_W: f32 = 22.0;
+
+/// Between the dock's islets, and inside each one's round ends.
+pub const ISLET_GAP: f32 = 12.0;
+pub const ISLET_PAD: f32 = 12.0;
+/// How much longer `split` can make a dock.
+pub const SPLIT_MORE: f32 = 4.0 * ISLET_PAD + ISLET_GAP - 2.0 * DOCK_PAD;
 
 /// Where everything on one dock goes (DIPs, from the dock's corner).
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -64,6 +71,8 @@ pub struct DockParts {
     pub clock: Option<RectF>,
     /// The "Show desktop" strip, when it's switched on.
     pub desktop: Option<RectF>,
+    /// The islets it is made of; empty while it is all one piece.
+    pub pieces: Vec<RectF>,
 }
 
 /// What a dock holds besides Start.
@@ -149,7 +158,7 @@ pub fn layout_dock(thick: f32, max_len: f32, vertical: bool, contents: Contents,
     let battery = battery.then(|| take(battery_len));
     let clock = clock.then(|| take(clock_len));
     let desktop = desktop.then(|| take(desktop_len));
-    DockParts { len: at + DOCK_PAD, start, search, tasks: task_cells, more, divider, chevron, tray: tray_cells, mic, lang, net, sound, quick, battery, clock, desktop }
+    DockParts { len: at + DOCK_PAD, start, search, tasks: task_cells, more, divider, chevron, tray: tray_cells, mic, lang, net, sound, quick, battery, clock, desktop, pieces: Vec::new() }
 }
 
 /// The same dock stretched to `span` (DIP): Start and the apps
@@ -167,26 +176,43 @@ pub fn stretch(parts: &DockParts, span: f32, vertical: bool, top: bool) -> DockP
     let (from, _) = along(&parts.start);
     let (at, len) = along(&last);
     let head = if vertical && top { 0.0 } else { ((span - from - (at + len)) / 2.0).clamp(0.0, room) };
-    let shift = |by: f32| move |r: RectF| if vertical { RectF { y: r.y + by, ..r } } else { RectF { x: r.x + by, ..r } };
+    let shift = |by: f32| move |r: RectF| moved_along(r, by, vertical);
     let (h, t) = (shift(head), shift(room));
-    DockParts {
-        len: span,
-        start: h(parts.start),
-        search: parts.search.map(h),
-        tasks: parts.tasks.iter().copied().map(h).collect(),
-        more: parts.more.map(h),
-        divider: t(parts.divider),
-        chevron: parts.chevron.map(t),
-        tray: parts.tray.iter().copied().map(t).collect(),
-        mic: parts.mic.map(t),
-        lang: parts.lang.map(t),
-        net: parts.net.map(t),
-        sound: parts.sound.map(t),
-        quick: parts.quick.map(t),
-        battery: parts.battery.map(t),
-        clock: parts.clock.map(t),
-        desktop: parts.desktop.map(t),
-    }
+    DockParts { len: span, ..parts.each(h, h, t) }
+}
+
+fn moved_along(r: RectF, by: f32, vertical: bool) -> RectF {
+    if vertical { RectF { y: r.y + by, ..r } } else { RectF { x: r.x + by, ..r } }
+}
+
+/// The same dock as islets: Start with the apps, and the rest, each a
+/// piece of its own (`pieces`) with room between them instead of a divider.
+pub fn split(parts: &DockParts, vertical: bool) -> DockParts {
+    let along = |r: &RectF| if vertical { (r.y, r.h) } else { (r.x, r.w) };
+    // Where a group's cells begin and end; `None` for one with nothing in it.
+    let span = |cells: Vec<RectF>| {
+        let cells: Vec<(f32, f32)> = cells.iter().map(along).filter(|c| c.1 > 0.0).collect();
+        Some((cells.first()?.0, cells.last().map(|c| c.0 + c.1)?))
+    };
+    let p = parts;
+    let groups = [
+        span([p.start].into_iter().chain(p.search).chain(p.tasks.iter().copied()).chain(p.more).collect()),
+        span([p.chevron].into_iter().flatten().chain(p.tray.iter().copied()).chain([p.mic, p.lang, p.net, p.sound, p.quick, p.battery, p.clock, p.desktop].into_iter().flatten()).collect()),
+    ];
+    let thick = if vertical { p.divider.w } else { p.divider.h };
+    let mut at = 0.0;
+    let mut pieces = Vec::new();
+    let by = groups.map(|g| {
+        let Some((from, to)) = g else { return 0.0 };
+        let len = to - from + 2.0 * ISLET_PAD;
+        let start = at;
+        pieces.push(if vertical { RectF { x: 0.0, y: start, w: thick, h: len } } else { RectF { x: start, y: 0.0, w: len, h: thick } });
+        at += len + ISLET_GAP;
+        start + ISLET_PAD - from
+    });
+    let shift = |by: f32| move |r: RectF| moved_along(r, by, vertical);
+    let moved = parts.each(shift(by[0]), shift(by[0]), shift(by[1]));
+    DockParts { len: (at - ISLET_GAP).max(0.0), divider: RectF::default(), pieces, ..moved }
 }
 
 impl DockParts {
@@ -194,23 +220,30 @@ impl DockParts {
     /// corner to its place in a larger window.
     pub fn moved(&self, dx: f32, dy: f32) -> DockParts {
         let m = |r: RectF| RectF { x: r.x + dx, y: r.y + dy, ..r };
+        self.each(m, m, m)
+    }
+
+    /// Every cell through `head` (Start and Search), `apps`, or `tail` (the
+    /// divider and all after it, and the pieces).
+    fn each(&self, head: impl Fn(RectF) -> RectF, apps: impl Fn(RectF) -> RectF, tail: impl Fn(RectF) -> RectF) -> DockParts {
         DockParts {
             len: self.len,
-            start: m(self.start),
-            search: self.search.map(m),
-            tasks: self.tasks.iter().copied().map(m).collect(),
-            more: self.more.map(m),
-            divider: m(self.divider),
-            chevron: self.chevron.map(m),
-            tray: self.tray.iter().copied().map(m).collect(),
-            mic: self.mic.map(m),
-            lang: self.lang.map(m),
-            net: self.net.map(m),
-            sound: self.sound.map(m),
-            quick: self.quick.map(m),
-            battery: self.battery.map(m),
-            clock: self.clock.map(m),
-            desktop: self.desktop.map(m),
+            start: head(self.start),
+            search: self.search.map(&head),
+            tasks: self.tasks.iter().copied().map(&apps).collect(),
+            more: self.more.map(&apps),
+            divider: tail(self.divider),
+            chevron: self.chevron.map(&tail),
+            tray: self.tray.iter().copied().map(&tail).collect(),
+            mic: self.mic.map(&tail),
+            lang: self.lang.map(&tail),
+            net: self.net.map(&tail),
+            sound: self.sound.map(&tail),
+            quick: self.quick.map(&tail),
+            battery: self.battery.map(&tail),
+            clock: self.clock.map(&tail),
+            desktop: self.desktop.map(&tail),
+            pieces: self.pieces.iter().copied().map(&tail).collect(),
         }
     }
 }
@@ -293,6 +326,32 @@ mod tests {
     }
 
     #[test]
+    fn as_islets_each_group_has_a_piece_of_its_own_around_it() {
+        let all = Contents { search: true, tasks: 3, net: true, sound: true, ..ENDS };
+        for vertical in [false, true] {
+            let one = layout_dock(60.0, 1536.0, vertical, all, BUTTON_W);
+            let p = split(&one, vertical);
+            let along = |r: RectF| if vertical { (r.y, r.y + r.h) } else { (r.x, r.x + r.w) };
+            assert_eq!(p.pieces.len(), 2, "Start is in one piece with the apps");
+            let ends: Vec<(f32, f32)> = p.pieces.iter().map(|r| along(*r)).collect();
+            assert_eq!((ends[0].0, ends[1].1), (0.0, p.len));
+            assert_eq!(ends[1].0 - ends[0].1, ISLET_GAP);
+            let inside = |cell: RectF, i: usize| along(cell).0 >= ends[i].0 + ISLET_PAD - 0.01 && along(cell).1 <= ends[i].1 - ISLET_PAD + 0.01;
+            assert!(inside(p.start, 0) && inside(p.search.unwrap(), 0) && p.tasks.iter().all(|t| inside(*t, 0)));
+            assert!(inside(p.net.unwrap(), 1) && inside(p.clock.unwrap(), 1) && p.divider.w == 0.0);
+            assert!(p.len <= one.len + SPLIT_MORE);
+        }
+    }
+
+    #[test]
+    fn a_group_with_nothing_in_it_leaves_no_islet_and_no_gap() {
+        let p = split(&layout_dock(60.0, 1536.0, false, Contents { clock: true, ..Contents::default() }, BUTTON_W), false);
+        assert_eq!((p.pieces.len(), p.pieces[1].x - p.pieces[0].w), (2, ISLET_GAP));
+        assert_eq!(split(&layout_dock(60.0, 1536.0, false, Contents::default(), BUTTON_W), false).pieces.len(), 1);
+        assert_eq!(p.moved(5.0, 0.0).pieces[0].x, 5.0);
+    }
+
+    #[test]
     fn a_dock_with_no_room_to_stretch_stays_as_it_is() {
         let fit = layout_dock(48.0, 1536.0, false, Contents { search: false, tasks: 30, ..ENDS }, BUTTON_W);
         assert_eq!(stretch(&fit, fit.len, false, true), fit);
@@ -351,7 +410,8 @@ mod tests {
     fn dock_is_as_long_as_its_contents() {
         let all = Contents { no_start: false, search: false, tasks: 3, tray: 1, chevron: true, mic: true, lang: false, net: false, sound: false, net_speed: false, quick: false, battery: true, clock: true, desktop: false };
         let p = layout_dock(48.0, 1536.0, false, all, BUTTON_W);
-        assert_eq!(p.len, 391.0);
+        // The clock's two boxes take CLOCK_LEN (150) at the end.
+        assert_eq!(p.len, 467.0);
         assert_eq!((p.start.x, p.tasks[2].x, p.divider.x, p.clock.map(|c| c.x)), (6.0, 114.0, 150.0, Some(311.0)));
         // The microphone sits between the tray icons and the battery.
         assert_eq!(p.mic.map(|m| (m.x, m.w)), Some((219.0, TRAY_W)));
@@ -359,7 +419,7 @@ mod tests {
         let p = layout_dock(48.0, 1536.0, false, Contents { clock: false, ..all }, BUTTON_W);
         assert_eq!((p.len, p.clock), (317.0, None));
         let p = layout_dock(48.0, 1536.0, false, Contents { mic: false, ..all }, BUTTON_W);
-        assert_eq!((p.len, p.mic), (361.0, None));
+        assert_eq!((p.len, p.mic), (437.0, None));
     }
 
     #[test]

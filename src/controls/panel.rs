@@ -51,6 +51,8 @@ pub enum CtlAction {
     SpeakerMute,
     /// The brightness card's screen chip: the next screen.
     SwitchScreen,
+    /// Day, evening or presentation: that level on every screen.
+    Level(usize),
     ShowOutputs,
     PickOutput(usize),
     /// Opens or closes the list of apps with their own levels.
@@ -330,6 +332,10 @@ const GLYPH_SWITCH: char = '\u{E8AB}';
 /// The brightness card's screen chip.
 const SCREEN_CHIP_W: f32 = 96.0;
 const SCREEN_CHIP_H: f32 = 22.0;
+/// The buttons beside the battery: day, evening, presentation.
+const LEVEL_GLYPHS: [char; 3] = [GLYPH_SUN, '\u{E708}', '\u{E7F4}'];
+const LEVEL_W: f32 = 26.0;
+const LEVEL_GAP: f32 = 4.0;
 const GLYPH_SPEAKERS: char = '\u{E7F5}';
 const GLYPH_CHEVRON: char = '\u{E76C}';
 const GLYPH_BACK: char = '\u{E72B}';
@@ -718,6 +724,13 @@ impl ControlsPanel {
         if let Some(e) = &st.error {
             let t = TextStyle { size: 11.0, color: DANGER, ..TextStyle::default() };
             p.text(tr(e), RectF { x, w: r.x + r.w - x - 30.0, ..r }, &t);
+        } else if st.brightness.is_some() {
+            for (i, glyph) in LEVEL_GLYPHS.into_iter().enumerate() {
+                let b = level_button(x, r, i);
+                p.round_rect(b, b.h / 2.0, fade(theme.text, 0x10));
+                p.icon(glyph, b, 12.0, theme.text);
+                hits.push(HitRegion { rect: b, action: Action::Ctl(CtlAction::Level(i)), drag: false });
+            }
         }
         let gear = RectF { x: r.x + r.w - 26.0, w: 26.0, ..r };
         p.icon(GLYPH_GEAR, gear, 13.0, theme.subtext);
@@ -1009,7 +1022,8 @@ fn screen_name(s: crate::controls::display::Screen) -> String {
     use crate::controls::display::Screen;
     match s {
         Screen::BuiltIn => tr("Built-in screen").into(),
-        Screen::External(i) => trf("Screen {}", &[&(i + 1)]),
+        Screen::External(i) | Screen::Dimmed(i) => trf("Screen {}", &[&(i + 1)]),
+        Screen::All => tr("All screens").into(),
     }
 }
 
@@ -1026,6 +1040,11 @@ fn tile_cells(r: RectF) -> Vec<RectF> {
     (0..TILES_PER_PAGE)
         .map(|i| RectF { x: r.x + (i % 3) as f32 * (w + GAP), y: top + (i / 3) as f32 * (h + TILE_ROW_GAP), w, h })
         .collect()
+}
+
+/// Level button `i` of the footer `r`, the first one at `x`.
+fn level_button(x: f32, r: RectF, i: usize) -> RectF {
+    RectF { x: x + i as f32 * (LEVEL_W + LEVEL_GAP), w: LEVEL_W, ..r }
 }
 
 fn left_cards(left: RectF) -> (RectF, RectF) {
@@ -1153,7 +1172,7 @@ impl Panel for ControlsPanel {
         self.draw_tiles(p, right, &st, hits);
     }
 
-    fn on_action(&mut self, a: &Action, _ctx: &mut Ctx) -> bool {
+    fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool {
         let Action::Ctl(a) = a else { return false };
         match a {
             CtlAction::Slider(_) => false,
@@ -1179,6 +1198,16 @@ impl Panel for ControlsPanel {
             CtlAction::SwitchScreen => {
                 self.act(ControlAction::SwitchScreen);
                 false
+            }
+            CtlAction::Level(i) => {
+                let Some(v) = ctx.cfg.controls.levels().get(*i).copied() else { return false };
+                let Some(st) = &mut self.state else { return false };
+                st.brightness = Some(v);
+                if st.screens > 1 {
+                    st.screen = Some(crate::controls::display::Screen::All);
+                }
+                self.act(ControlAction::BrightnessEverywhere(v));
+                true
             }
             CtlAction::SpeakerMute => {
                 let Some(st) = &mut self.state else { return false };
@@ -1226,8 +1255,10 @@ impl Panel for ControlsPanel {
                 self.page_scroll = None;
                 true
             }
+            // Shore's own Settings; Windows' are a click away in each part's page.
             CtlAction::Settings => {
-                self.act(ControlAction::Open("ms-settings:"));
+                ctx.tx.send(AppEvent::CloseIsland);
+                ctx.tx.send(AppEvent::Run(crate::window::tray::TrayCommand::OpenSettings));
                 false
             }
         }
@@ -1541,6 +1572,16 @@ mod tests {
         crate::ui::painter::shot::tab(PanelId::Controls, |p, area, hits| c.draw(p, area, hits));
     }
 
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_controls() {
+        crate::i18n::set_for_pictures();
+        let mut c = ControlsPanel::new();
+        let screen = Some(crate::controls::display::Screen::All);
+        c.state = Some(ControlsState { brightness: Some(0.6), screen, screens: 3, battery: Some((84, false)), ..state() });
+        crate::ui::painter::shot::tab_as("tr-controls", PanelId::Controls, |p, area, hits| c.draw(p, area, hits));
+    }
+
     /// A desktop PC on a cable: no radios, battery, microphone or brightness.
     #[test]
     fn a_pc_without_any_of_it_shows_grey_tiles_that_do_nothing() {
@@ -1585,6 +1626,28 @@ mod tests {
         crate::ui::painter::shot::take("controls-two-screens", 528, 202, |p| c.draw(p, area, &mut hits));
         assert!(switch(&hits));
         assert_eq!(screen_name(Screen::External(1)), "Screen 2");
+        assert_eq!(screen_name(Screen::Dimmed(2)), "Screen 3");
+    }
+
+    #[test]
+    fn the_level_buttons_fit_between_battery_and_gear_on_the_narrowest_island() {
+        let mut c = ControlsPanel::new();
+        for (w, battery) in [(528.0, None), (528.0, Some((100, true))), (464.0, Some((100, true)))] {
+            let area = RectF { x: 0.0, y: 0.0, w, h: 202.0 };
+            let mut hits = Vec::new();
+            c.state = Some(ControlsState { battery, ..state() });
+            crate::ui::painter::shot::take("controls-levels", w as u32, 202, |p| c.draw(p, area, &mut hits));
+            let at = |a: &CtlAction| hits.iter().find(|h| matches!(&h.action, Action::Ctl(b) if b == a)).map(|h| h.rect);
+            let gear = at(&CtlAction::Settings).expect("gear");
+            let last = at(&CtlAction::Level(2)).expect("three levels");
+            assert!(last.x + last.w <= gear.x, "{w}: {} over {}", last.x + last.w, gear.x);
+        }
+        // A screen without brightness has nothing to set.
+        let mut hits = Vec::new();
+        c.state = Some(ControlsState { brightness: None, ..state() });
+        let area = RectF { x: 0.0, y: 0.0, w: 528.0, h: 202.0 };
+        crate::ui::painter::shot::take("controls-no-levels", 528, 202, |p| c.draw(p, area, &mut hits));
+        assert!(!hits.iter().any(|h| matches!(&h.action, Action::Ctl(CtlAction::Level(_)))));
     }
 
     #[test]

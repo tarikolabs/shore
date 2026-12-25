@@ -1,0 +1,184 @@
+# Starts the released Shore on a real desktop and photographs the screen.
+# The pictures are in the log as text: artifacts can't be fetched everywhere.
+name: Look
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: A run of "Shore build" to look at, instead of the newest release
+        default: ''
+permissions:
+  contents: read
+  actions: read
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ('${{ inputs.run }}' -match '^\d+$') {
+            gh run download $Matches[0] -R $env:GITHUB_REPOSITORY -n Shore-x64 -D box
+          } else {
+            gh release download -R $env:GITHUB_REPOSITORY -p Shore-x64.zip
+            Expand-Archive Shore-x64.zip box
+          }
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
+          Set-Culture tr-TR
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public static class U {
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, int[] p);
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, int[] r);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+          }
+          "@
+          [U]::SetProcessDPIAware() | Out-Null
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          "screen: $b, windows: $([Environment]::OSVersion.Version)"
+          function Shot($name) {
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($img)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $img.Save("$pwd\$name.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $t = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\$name.jpg"))
+            for ($i = 0; $i -lt $t.Length; $i += 4000) { "IMG $name " + $t.Substring($i, [Math]::Min(4000, $t.Length - $i)) }
+          }
+          function Move-To($x, $y) { [U]::SetCursorPos($x, $y) | Out-Null; [U]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300 }
+          function Click { [U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }
+          Shot before
+          $exe = Get-ChildItem box -Recurse -Filter Shore.exe
+          # An old copy runs already, as on a PC that had one: the new one takes over.
+          Copy-Item $exe.DirectoryName old -Recurse
+          $was = Get-ChildItem old -Recurse -Filter Shore.exe
+          New-Item -ItemType Directory -Force "$($was.DirectoryName)\data" | Out-Null
+          # Its settings and files go along to the new one.
+          "[general]`nlanguage = `"tr`"" | Set-Content "$($was.DirectoryName)\data\config.toml"
+          New-Item -ItemType Directory -Force "$($was.DirectoryName)\data\screenshots" | Out-Null
+          "mine" | Set-Content "$($was.DirectoryName)\data\screenshots\kept.txt"
+          Start-Process $was.FullName
+          Start-Sleep 10
+          Shot old
+          function Who { Get-CimInstance Win32_Process -Filter "Name='shore.exe'" | ForEach-Object { "running: $($_.CommandLine)" } }
+          Who
+          $p = Start-Process $exe.FullName -PassThru
+          Start-Sleep 12
+          "running: $(-not $p.HasExited)"
+          Who
+          "carried file: $(Get-Content "$($exe.DirectoryName)\data\screenshots\kept.txt")"
+          "carried config: $((Get-Content "$($exe.DirectoryName)\data\config.toml") -join ' | ')"
+          "used by: $(Get-Content "$($exe.DirectoryName)\data\version.txt")"
+          Shot closed
+          Move-To ($b.Width / 2) 2
+          Start-Sleep 3
+          Shot open
+          Move-To 1138 353; Click; Start-Sleep 12
+          Shot cities
+          Move-To 1500 700; Start-Sleep 2
+          # Start is the first on the dock, whatever its length.
+          function To-Start { $r = [int[]](0, 0, 0, 0); [U]::GetWindowRect([U]::FindWindow('ShoreBar', [NullString]::Value), $r) | Out-Null; "dock: $r"; Move-To ($r[0] + 33) ($r[3] - 30) }
+          To-Start; Start-Sleep 1
+          Shot hover
+          Click; Start-Sleep 3
+          Shot search
+          [System.Windows.Forms.SendKeys]::SendWait("ayar"); Start-Sleep 3
+          Shot typed
+          [System.Windows.Forms.SendKeys]::SendWait("{ESC}1500 kdv"); Start-Sleep 2
+          Shot vat
+          # A tab of the island, opened from the search.
+          [System.Windows.Forms.SendKeys]::SendWait("{ESC}notlar"); Start-Sleep 2
+          Shot tabs
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}"); Start-Sleep 3
+          Shot notes
+          Move-To 1500 700; Start-Sleep 3
+          To-Start; Click; Start-Sleep 3
+          Shot start
+          Click; Start-Sleep 2
+          # Settings, Appearance: another theme, then Shore's own again.
+          Start-Process $exe.FullName -ArgumentList --settings; Start-Sleep 4
+          $o = [int[]](0, 0); [U]::ClientToScreen([U]::FindWindow('ShoreSettings', [NullString]::Value), $o) | Out-Null
+          Move-To ($o[0] + 120) ($o[1] + 140); Click; Start-Sleep 2
+          Shot looks
+          # The dock's skylines: the classic edge, and Istanbul, each on the running dock.
+          Move-To ($o[0] + 511) ($o[1] + 321); Click; Start-Sleep 3
+          Shot sky_classic
+          Move-To ($o[0] + 358) ($o[1] + 363); Click; Start-Sleep 3
+          Shot sky_istanbul
+          # The themes are 256 below: the wheel turned by just that much (60 a notch).
+          function Turn($by) { [U]::mouse_event(0x800, 0, 0, [uint32]([int64]$by -band 0xFFFFFFFFL), [IntPtr]::Zero); Start-Sleep 1 }
+          Turn -512
+          # Glass, with Istanbul still on the dock.
+          Move-To ($o[0] + 574) ($o[1] + 335); Click; Start-Sleep 2
+          Shot glass
+          Move-To ($o[0] + 338) ($o[1] + 335); Click; Start-Sleep 2
+          Shot shore
+          # The theme's own skyline again.
+          Turn 512
+          Move-To ($o[0] + 358) ($o[1] + 321); Click; Start-Sleep 2
+          Turn -512
+          # Tokyo: its skyline and colours at once, its photos only after a yes.
+          # At noon the day's, and at eleven the night's, without a click.
+          $real = Get-Date; $since = [Diagnostics.Stopwatch]::StartNew()
+          Set-Date ($real.Date.AddHours(12)) | Out-Null
+          Move-To ($o[0] + 456) ($o[1] + 563); Click; Start-Sleep 2
+          Shot tokyo_asks
+          $c = [int[]](0, 0, 0, 0); [U]::GetClientRect([U]::FindWindow('ShoreSettings', [NullString]::Value), $c) | Out-Null
+          Move-To ($o[0] + 330) ($o[1] + $c[3] - 43); Click; Start-Sleep 15
+          Shot tokyo_day
+          Set-Date ($real.Date.AddHours(23)) | Out-Null; Start-Sleep 15
+          Shot tokyo_night
+          Set-Date ($real + $since.Elapsed) | Out-Null
+          # The Cities tab, with a picture on the desktop that isn't in its list.
+          Move-To ($b.Width / 2) 2; Start-Sleep 3
+          Move-To 1138 353; Click; Start-Sleep 5
+          Shot tokyo_cities
+          Move-To 1500 700; Start-Sleep 3
+          Move-To ($o[0] + 330) ($o[1] + $c[3] - 43); Click; Start-Sleep 6
+          Shot tokyo_back
+          Move-To ($o[0] + 338) ($o[1] + 335); Click; Start-Sleep 2
+          Move-To ($o[0] + 120) ($o[1] + 500); Click; Start-Sleep 2
+          Shot about
+          "config:"; Get-Content "$($exe.DirectoryName)\data\config.toml"
+          Shot dock
+          "running at the end: $(-not $p.HasExited)"
+
+  # The pictures that run's tests drew, in the log the same way.
+  drawn:
+    if: inputs.run != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n shots -D shots
+          pip install -q pillow
+          # The README's own, first: some lines don't reach GitHub's storage.
+          python3 scripts/shore-pictures.py shots
+          for f in docs/shore/*.jpg; do
+            base64 -w 4000 "$f" | sed "s/^/IMG docs_$(basename "$f" .jpg | tr - _) /"
+          done
+          python3 - <<'END'
+          import base64, io, pathlib, re
+          from PIL import Image
+          for f in sorted(pathlib.Path("shots").rglob("*.raw")):
+              m = re.fullmatch(r"(.+)-(\d+)x(\d+)", f.stem)
+              size = (int(m[2]), int(m[3]))
+              img = Image.frombuffer("RGBA", size, f.read_bytes(), "raw", "BGRA", 0, 1)
+              ground = Image.new("RGBA", size, (40, 60, 70, 255))
+              ground.alpha_composite(img)
+              out = io.BytesIO()
+              ground.convert("RGB").save(out, "JPEG", quality=80)
+              t = base64.b64encode(out.getvalue()).decode()
+              name = {"narrow": "narrow_", "english": "english_"}.get(f.parent.name, "drawn_") + re.sub(r"\W", "_", m[1])
+              for i in range(0, len(t), 4000):
+                  print("IMG", name, t[i:i + 4000])
+          END

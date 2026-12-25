@@ -2,12 +2,14 @@
 //! at the right.
 
 use crate::i18n::{tr, trf};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
 use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_METRICS, IDWriteTextLayout};
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 
 use super::dates::{Day, Month, distance, week_start};
 use super::feeds;
+use super::holidays;
 use super::ics::Event;
 use super::remind::{self, Reminder, Reminders, when_text};
 use super::words::{self, DAY_MIN, Why};
@@ -25,6 +27,10 @@ use crate::ui::painter::{Align, Painter, TextStyle};
 /// The day's column, and the space between it and the month (DIP).
 const DAY_W: f32 = 196.0;
 const GAP: f32 = 18.0;
+/// The day's city photo at the right, where there is room for it.
+const PHOTO_W: f32 = 200.0;
+const PHOTO_FROM: f32 = 640.0;
+const PHOTO_RADIUS: f32 = 22.0;
 const HEAD_H: f32 = 26.0;
 const NAMES_H: f32 = 18.0;
 const BUTTON: f32 = 26.0;
@@ -64,6 +70,8 @@ const GLYPH_REMOVE: char = '\u{E711}';
 const GLYPH_ADD: char = '\u{E710}';
 const GLYPH_BACK: char = '\u{E76B}';
 const GLYPH_ON: char = '\u{E76C}';
+/// The button beside a meeting to join.
+const JOIN_H: f32 = 18.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CalAction {
@@ -75,6 +83,8 @@ pub enum CalAction {
     Write,
     /// The one at this time, with these words.
     Remove(i64, String),
+    /// Opens a meeting's page.
+    Join(std::sync::Arc<str>),
 }
 
 pub struct CalendarPanel {
@@ -98,6 +108,8 @@ pub struct CalendarPanel {
     /// The day's column as drawn last.
     day_area: RectF,
     popups: Vec<PopupKind>,
+    /// Today's city photo, while the tab is open.
+    photo: Option<ID2D1Bitmap1>,
 }
 
 impl CalendarPanel {
@@ -118,6 +130,7 @@ impl CalendarPanel {
             over_day: false,
             day_area: RectF::default(),
             popups: Vec::new(),
+            photo: None,
         }
     }
 
@@ -158,7 +171,7 @@ impl CalendarPanel {
         self.month_pos = None;
         self.request = Some(Request::Stop);
         // Those still to come are what matters (events come first).
-        let events = feeds::on(d).len();
+        let events = feeds::on(d).len() + holidays::on(d).len();
         self.first = if events > 0 { 0 } else { self.reminders.on(d).iter().position(|r| !r.said).unwrap_or(0) };
     }
 
@@ -178,7 +191,8 @@ impl CalendarPanel {
     fn draw_reminders(&mut self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {
         let theme = p.theme.clone();
         let of_day = self.reminders.on(self.picked);
-        let events = feeds::on(self.picked);
+        let mut events: Vec<(Rgba, Event)> = holidays::events(self.picked).into_iter().map(|e| (theme.accent, e)).collect();
+        events.extend(feeds::on(self.picked));
         if of_day.is_empty() && events.is_empty() {
             let st = TextStyle { size: 12.0, color: theme.subtext, ..TextStyle::default() };
             let next = self.reminders.next().next().map(|n| (when_text(n.at, remind::now()), n.what.clone()));
@@ -205,7 +219,12 @@ impl CalendarPanel {
                     p.icon(GLYPH_REMOVE, x, 9.0, theme.subtext);
                     hits.push(HitRegion { rect: x, action: Action::Cal(CalAction::Remove(one.at, one.what.clone())), drag: false });
                 }
-                Item::Event(colour, e) => draw_event(p, at, *colour, e, self.picked, row),
+                Item::Event(colour, e) => {
+                    let join = draw_event(p, at, *colour, e, self.picked, row);
+                    if let Some((rect, link)) = join.zip(e.join.clone()) {
+                        hits.push(HitRegion { rect, action: Action::Cal(CalAction::Join(link)), drag: false });
+                    }
+                }
             }
             y += h;
         }
@@ -223,6 +242,25 @@ impl CalendarPanel {
         p.icon(GLYPH_ADD, RectF { x: r.x + 10.0, w: 14.0, ..r }, 10.0, theme.accent);
         self.field.draw(p, RectF { x: r.x + 31.0, w: r.w - 43.0, ..r }, tr("Add a reminder, e.g. Meeting 15:30"), 12.5);
         hits.push(HitRegion { rect: r, action: Action::Cal(CalAction::Write), drag: false });
+    }
+
+    /// The photo, and over it how long it is until the next holiday.
+    fn draw_photo(&self, p: &mut Painter, r: RectF, today: Day, hits: &mut Vec<HitRegion>) {
+        let theme = p.theme.clone();
+        match &self.photo {
+            Some(b) => p.image(b, r, PHOTO_RADIUS),
+            None => p.round_rect(r, PHOTO_RADIUS, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x18)),
+        }
+        // More of them are one click away.
+        hits.push(HitRegion { rect: r, action: Action::SelectTab(PanelId::Wallpapers), drag: false });
+        let Some((day, holiday)) = holidays::next(today) else { return };
+        let note = RectF { x: r.x + 8.0, y: r.y + r.h - 58.0, w: r.w - 16.0, h: 50.0 };
+        p.round_rect(note, 15.0, Rgba(theme.tint.0, theme.tint.1, theme.tint.2, 0xE6));
+        let st = TextStyle { size: 12.0, weight: 600, color: theme.text, ellipsis: true, ..TextStyle::default() };
+        let line = RectF { x: note.x + 12.0, w: note.w - 24.0, h: 18.0, y: note.y + 7.0 };
+        p.text(&holiday.name, line, &st);
+        let when = format!("{}  ·  {}", day.text("d MMMM ddd"), distance(day, today));
+        p.text(&when, RectF { y: line.y + 18.0, ..line }, &TextStyle { size: 11.0, weight: 400, color: theme.accent, ..st });
     }
 
     fn understood(&self, now: i64) -> Option<(String, bool)> {
@@ -309,7 +347,11 @@ impl CalendarPanel {
                     p.round_rect(mark, MARK / 2.0, Rgba(theme.text.0, theme.text.1, theme.text.2, 0x2E));
                 }
                 let dim = Rgba(theme.subtext.0, theme.subtext.1, theme.subtext.2, theme.subtext.3 / 2);
-                if ours { theme.text } else { dim }
+                match () {
+                    _ if !ours => dim,
+                    _ if !holidays::on(*d).is_empty() => theme.accent,
+                    _ => theme.text,
+                }
             };
             let weight = if *d == today || *d == self.picked { 700 } else { 400 };
             let mine = self.reminders.on(*d).iter().any(|r| !r.said).then_some(theme.accent);
@@ -348,7 +390,7 @@ impl Item<'_> {
     /// How it is laid out in a list `w` wide.
     fn row(&self, p: &Painter, w: f32, day: Day) -> Row {
         match self {
-            Item::Event(_, e) => Row::fit(p, &event_time(e, day), &e.title, w, EVENT_SPARE, &event_style(p)),
+            Item::Event(_, e) => Row::fit(p, &event_time(e, day), &e.title, w, EVENT_SPARE + join_w(p, e), &event_style(p)),
             Item::Mine(one) => Row::fit(p, &Row::time(one), &one.what, w, REMOVE_W, &Row::style(p, one)),
         }
     }
@@ -368,19 +410,41 @@ fn event_style(p: &Painter) -> TextStyle {
     TextStyle { size: 12.0, weight: 600, color: p.theme.text, ..TextStyle::default() }
 }
 
+/// Whether an event is a meeting one can still join.
+fn joinable(e: &Event, now: i64) -> bool {
+    e.join.is_some() && e.end.max(e.start + 1) > now
+}
+
+fn join_style(p: &Painter) -> TextStyle {
+    TextStyle { size: 11.0, weight: 600, color: p.theme.accent, align: Align::Center, ..TextStyle::default() }
+}
+
+/// The room its join button takes; none without one.
+fn join_w(p: &Painter, e: &Event) -> f32 {
+    if joinable(e, remind::now()) { p.text_width(tr("Join"), &join_style(p)).ceil() + 24.0 } else { 0.0 }
+}
+
 /// An event: its calendar's colour, when, and what; a long title goes below.
-fn draw_event(p: &mut Painter, r: RectF, colour: Rgba, e: &Event, day: Day, row: &Row) {
+/// Says where its join button is, if it has one.
+fn draw_event(p: &mut Painter, r: RectF, colour: Rgba, e: &Event, day: Day, row: &Row) -> Option<RectF> {
     let line = RectF { h: ROW_H, ..r };
     p.round_rect(RectF { x: r.x + 5.0, y: line.y + 6.0, w: 3.0, h: r.h - 12.0 }, 1.5, colour);
     let when = event_time(e, day);
     let bold = event_style(p);
     let tw = p.text_width(&when, &bold).ceil() + 1.0;
     p.text(&when, RectF { x: r.x + 20.0, w: tw, ..line }, &bold);
-    if row.draw_words(p, r, bold.color) {
-        return;
+    let jw = join_w(p, e);
+    let button = (jw > 0.0).then(|| RectF { x: r.x + r.w - jw + 6.0, y: line.y + (ROW_H - JOIN_H) / 2.0, w: jw - 6.0, h: JOIN_H });
+    if let Some(b) = button {
+        let (st, c) = (join_style(p), p.theme.accent);
+        p.round_rect(b, JOIN_H / 2.0, Rgba(c.0, c.1, c.2, 0x2E));
+        p.text(tr("Join"), b, &st);
     }
-    let x = r.x + 20.0 + tw + 7.0;
-    p.text(&e.title, RectF { x, w: r.x + r.w - x, ..line }, &TextStyle { weight: 400, ellipsis: true, ..bold });
+    if !row.draw_words(p, r, bold.color) {
+        let x = r.x + 20.0 + tw + 7.0;
+        p.text(&e.title, RectF { x, w: r.x + r.w - jw - x, ..line }, &TextStyle { weight: 400, ellipsis: true, ..bold });
+    }
+    button
 }
 
 /// Which of the rows show from `first` on in `room`, as (first, how many).
@@ -461,15 +525,17 @@ impl Panel for CalendarPanel {
         PanelId::Calendar
     }
 
-    fn on_open(&mut self, _ctx: &mut Ctx) {
+    fn on_open(&mut self, ctx: &mut Ctx) {
         self.week_starts = week_start();
         self.wheel = 0;
         self.go_to(Day::today());
         self.reminders.see();
+        crate::wallpaper::today::look(ctx.tx.clone());
     }
 
     fn on_close(&mut self, _ctx: &mut Ctx) {
         self.field.release();
+        self.photo = None;
         self.reminders.see();
     }
 
@@ -490,7 +556,11 @@ impl Panel for CalendarPanel {
             None => self.draw_reminders(p, list, hits),
         }
         self.draw_write(p, write, hits);
-        let right = RectF { x: area.x + DAY_W + GAP, w: area.w - DAY_W - GAP, ..area };
+        let mut right = RectF { x: area.x + DAY_W + GAP, w: area.w - DAY_W - GAP, ..area };
+        if area.w >= PHOTO_FROM {
+            right.w -= PHOTO_W + GAP;
+            self.draw_photo(p, RectF { x: right.x + right.w + GAP, w: PHOTO_W, ..right }, today, hits);
+        }
         self.grid_h = (right.h - HEAD_H - 2.0 - NAMES_H).max(1.0);
         if let Some(at) = self.month_pos {
             self.month = month_from(at.round() as i32);
@@ -502,6 +572,10 @@ impl Panel for CalendarPanel {
     fn on_action(&mut self, a: &Action, ctx: &mut Ctx) -> bool {
         let Action::Cal(a) = a else { return false };
         match a {
+            CalAction::Join(link) => {
+                crate::controls::system::open(link);
+                ctx.tx.send(AppEvent::CloseIsland);
+            }
             CalAction::Move(by) => {
                 let slides = (FIRST_MONTH..=LAST_MONTH).contains(&month_number(self.month.moved(*by)));
                 if slides && self.grid_h > 1.0 && crate::ui::hover::animations_on() {
@@ -521,12 +595,20 @@ impl Panel for CalendarPanel {
         true
     }
 
-    fn on_event(&mut self, e: &AppEvent, _ctx: &mut Ctx) -> bool {
+    fn on_event(&mut self, e: &AppEvent, ctx: &mut Ctx) -> bool {
         match e {
             AppEvent::ReminderDue => self.say_due(remind::now()),
             AppEvent::CalendarsChanged => true,
-            AppEvent::EventSoon { what, at } => {
-                self.popups.push(PopupKind::Reminder { what: what.clone(), when: when_text(*at, remind::now()) });
+            AppEvent::CityPhoto(b) => {
+                self.photo = crate::render::image::upload_pbgra(ctx.dev, b.w, b.h, &b.px).ok();
+                true
+            }
+            AppEvent::EventSoon { what, at, join } => {
+                let (what, when) = (what.clone(), when_text(*at, remind::now()));
+                self.popups.push(match join {
+                    Some(link) => PopupKind::Meeting { what, when, link: link.clone() },
+                    None => PopupKind::Reminder { what, when },
+                });
                 true
             }
             _ => false,
@@ -604,7 +686,7 @@ mod tests {
     fn an_event_says_when_it_is_on_the_day_shown() {
         let d = Day { year: 2026, month: 12, day: 10 };
         let midnight = d.number() * DAY_MIN;
-        let ev = |start: i64, end: i64, all_day| Event { title: "".into(), start, end, all_day };
+        let ev = |start: i64, end: i64, all_day| Event { title: "".into(), start, end, all_day, join: None };
         assert_eq!(event_time(&ev(midnight, midnight + DAY_MIN, true), d), "All day");
         assert_eq!(event_time(&ev(midnight + 570, midnight + 600, false), d), time_of(570));
         assert_eq!(event_time(&ev(midnight - 60, midnight + 90, false), d), format!("Until {}", time_of(90)));
@@ -612,7 +694,7 @@ mod tests {
 
     #[test]
     fn a_long_event_title_goes_on_below_its_time() {
-        let e = |title: &str| Item::Event(Rgba(0, 0, 0, 0xFF), Event { title: title.into(), start: 600, end: 660, all_day: false });
+        let e = |title: &str| Item::Event(Rgba(0, 0, 0, 0xFF), Event { title: title.into(), start: 600, end: 660, all_day: false, join: None });
         let mut heights = Vec::new();
         crate::ui::painter::shot::take("event-rows", 196, 60, |p| {
             heights = ["Stand-up", "Assignment 2: compare two sorting algorithms"].map(|t| e(t).row(p, DAY_W, Day::from_number(0)).h).to_vec();
@@ -714,7 +796,7 @@ mod tests {
         let mut c = CalendarPanel::bare();
         let today = Day::today().number() * DAY_MIN;
         c.reminders.add("Call Mum", today + 18 * 60);
-        let ev = |title: &str, start: i64, len: i64, all_day| Event { title: title.into(), start, end: start + len, all_day };
+        let ev = |title: &str, start: i64, len: i64, all_day| Event { title: title.into(), start, end: start + len, all_day, join: None };
         feeds::pretend(
             &["Work", "Todoist"],
             vec![
@@ -726,6 +808,31 @@ mod tests {
             ],
         );
         crate::ui::painter::shot::tab_as("tab-calendar-events", PanelId::Calendar, |p, area, hits| c.draw(p, area, hits));
+    }
+
+    #[test]
+    fn a_meeting_can_be_joined_until_it_is_over() {
+        let e = Event { title: "".into(), start: 600, end: 660, all_day: false, join: Some("https://zoom.us/j/1".into()) };
+        assert!(joinable(&e, 0) && joinable(&e, 659) && !joinable(&e, 660));
+        assert!(!joinable(&Event { join: None, ..e }, 0));
+    }
+
+    #[test]
+    #[ignore = "pictures to look at"]
+    fn turkish_picture_calendar() {
+        use crate::i18n::made_up as word;
+        crate::i18n::set_for_pictures();
+        let mut c = CalendarPanel::bare();
+        // Tomorrow, so that none of it is over.
+        let day = Day::today().number() + 1;
+        c.go_to(Day::from_number(day));
+        let at = day * DAY_MIN;
+        let ev = |title: &str, start: i64, join: bool| Event { title: title.into(), start: at + start, end: at + start + 45, all_day: false, join: join.then(|| "https://zoom.us/j/1".into()) };
+        feeds::pretend(&[word("İş", "Work")], vec![(0, ev(word("Ekip", "Team"), 9 * 60 + 30, true)), (0, ev(word("Diş hekimi", "Dentist"), 12 * 60, false)), (0, ev(word("Haftalık satış toplantısı", "Weekly sales meeting"), 14 * 60, true))]);
+        crate::ui::painter::shot::tab_as("tr-calendar", PanelId::Calendar, |p, area, hits| {
+            c.photo = Some(crate::ui::painter::shot::city(p, "in-new-york-dusk"));
+            c.draw(p, area, hits);
+        });
     }
 
     /// A reminder being typed, letter by letter, and then set.

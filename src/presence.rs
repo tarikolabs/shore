@@ -36,6 +36,12 @@ pub fn rest_size(presence: Presence, live: bool, idle: Idle, music_line: bool, m
     }
 }
 
+/// One clock is enough: while the dock shows it, the closed island is only
+/// its thin line, unless it counts down a timer.
+pub fn one_clock(idle: Idle, dock_clock: bool, counting: bool) -> Idle {
+    if idle == Idle::Clock && dock_clock && !counting { Idle::Line } else { idle }
+}
+
 /// Whether the island in `size` is not drawn at all: nothing is going on
 /// (`live`) and that should show nothing. Its window stays where the thin
 /// line is, so pointing there opens it.
@@ -100,6 +106,15 @@ pub fn catch_zone(island: RectI, area_top: i32, monitor_top: i32, clear: i32, ca
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_is_shown_once_on_the_dock_or_on_the_island() {
+        assert_eq!(one_clock(Idle::Clock, true, false), Idle::Line);
+        assert_eq!(one_clock(Idle::Clock, false, false), Idle::Clock);
+        assert_eq!(one_clock(Idle::Clock, true, true), Idle::Clock, "a running timer is seen");
+        assert_eq!(one_clock(Idle::Pill, true, false), Idle::Pill);
+        assert_eq!(one_clock(Idle::Hidden, true, false), Idle::Hidden);
+    }
 
     #[test]
     fn below_a_bar_the_closed_island_catches_the_pointer_in_a_taller_strip() {

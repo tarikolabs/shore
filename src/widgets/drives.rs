@@ -40,12 +40,13 @@ fn size_text(bytes: u64) -> String {
 }
 
 /// Where each drive goes: one column for the usual few, two for more. Past
-/// `MOST` there are fewer cells than drives.
+/// `MOST`, or what a low tile has room for, there are fewer cells than drives.
 pub fn cells(n: usize, area: RectF) -> Vec<RectF> {
-    let n = n.min(MOST);
-    let cols = if n > ONE_COLUMN { 2 } else { 1 };
+    let fit = ((area.h / LINE_H) as usize).max(1);
+    let n = n.min(MOST).min(2 * fit);
+    let cols = if n > ONE_COLUMN.min(fit) { 2 } else { 1 };
     let w = (area.w - (cols - 1) as f32 * COLUMN_GAP) / cols as f32;
-    let h = area.h / n.div_ceil(cols).max(ROWS_SPREAD) as f32;
+    let h = area.h / n.div_ceil(cols).max(ROWS_SPREAD.min(fit)) as f32;
     (0..n).map(|i| RectF { x: area.x + (i % cols) as f32 * (w + COLUMN_GAP), y: area.y + (i / cols) as f32 * h, w, h }).collect()
 }
 
@@ -119,6 +120,10 @@ mod tests {
         for n in 1..=MOST {
             assert!(cells(n, area).iter().all(|c| card(*c).h >= LINE_H && card(*c).y >= c.y && card(*c).y + card(*c).h <= c.y + c.h + 0.01), "{n}");
         }
+        // A low tile shows fewer, but never squeezes one.
+        let low = RectF { h: 52.0, ..area };
+        assert_eq!([1, 2, 3, 9].map(|n| cells(n, low).len()), [1, 2, 3, 4]);
+        assert!((1..=9).all(|n| cells(n, low).iter().all(|c| card(*c).h >= LINE_H - 0.01 && c.y + c.h <= low.y + low.h + 0.01)));
         assert_eq!(root('D'), "D:\\");
         // The usual few have the whole width.
         assert_eq!((cells(4, area)[0].w, cells(5, area)[4].w), (120.0, 120.0));

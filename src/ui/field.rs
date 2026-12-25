@@ -66,6 +66,13 @@ impl Keyboard {
         }
     }
 
+    /// Another box of the same tab is typed into from now on; it also takes
+    /// over whom to give the keyboard back to.
+    pub fn hand_over(&mut self, to: &mut Keyboard) {
+        if self.active {
+            *to = std::mem::take(self);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -93,6 +100,11 @@ impl Field {
 
     pub fn has_keyboard(&self) -> bool {
         self.keys.has_keyboard()
+    }
+
+    /// For handing it over.
+    pub fn keys(&mut self) -> &mut Keyboard {
+        &mut self.keys
     }
 
     pub fn let_go(&mut self) {

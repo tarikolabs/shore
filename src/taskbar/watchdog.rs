@@ -54,7 +54,7 @@ pub fn run(pid: u32) {
     let marker = explorer::read_marker();
     let shutting_down = unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) } != 0;
     if let Some(m) = marker.filter(|_| should_restore(true, shutting_down)) {
-        log::debug("watchdog: PixelPerch stopped with Windows' taskbar hidden; restoring it");
+        log::debug("watchdog: Shore stopped with Windows' taskbar hidden; restoring it");
         explorer::restore(&m, &[]);
     }
 }

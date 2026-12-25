@@ -149,26 +149,27 @@ fn moved_across(selected: usize, key: VIRTUAL_KEY, rows: usize, count: usize) ->
 }
 
 /// Whose icon a result shows; settings and the web have a glyph.
-fn icon_of(t: &Target) -> Option<String> {
+pub fn icon_of(t: &Target) -> Option<String> {
     match t {
         Target::App(id) => Some(format!("shell:AppsFolder\\{id}")),
         Target::File(path) => Some(path.clone()),
-        Target::Page(_) | Target::Web(_) | Target::Answer(_) => None,
+        Target::Page(_) | Target::Web(_) | Target::Answer(_) | Target::Tab(_) => None,
     }
 }
 
-fn glyph_of(t: &Target) -> char {
+pub fn glyph_of(t: &Target) -> char {
     match t {
         Target::App(_) => GLYPH_APP,
         Target::Page(_) => GLYPH_SETTINGS,
         Target::File(_) => GLYPH_FILE,
         Target::Web(_) => GLYPH_WEB,
         Target::Answer(_) => GLYPH_SUM,
+        Target::Tab(t) => t.glyph(),
     }
 }
 
 /// False when it couldn't be opened.
-fn open(t: &Target) -> bool {
+pub fn open(t: &Target) -> bool {
     unsafe {
         // What opens may come to the front.
         let _ = AllowSetForegroundWindow(ASFW_ANY);
@@ -178,14 +179,15 @@ fn open(t: &Target) -> bool {
         Target::File(path) => return pins::launch(path),
         Target::Page(address) => system::open(address),
         Target::Web(words) => system::open(&format!("{WEB}{}", url_encode(words))),
-        // Copied by `run`, which has the window the clipboard needs.
-        Target::Answer(_) => return false,
+        // Copied by `run`, which has the window the clipboard needs; tabs are
+        // opened by Start, which has the way to the app.
+        Target::Answer(_) | Target::Tab(_) => return false,
     }
     true
 }
 
 /// False when the clipboard couldn't be had.
-fn copy_answer(answer: &str, hwnd: windows::Win32::Foundation::HWND) -> bool {
+pub fn copy_answer(answer: &str, hwnd: windows::Win32::Foundation::HWND) -> bool {
     match write(hwnd, Payload::Text(answer)) {
         Ok(()) => true,
         Err(e) => {

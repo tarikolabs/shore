@@ -9,7 +9,7 @@ use windows::Win32::System::Registry::{
 use windows::core::{PCWSTR, w};
 
 const RUN_KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
-const VALUE: PCWSTR = w!("PixelPerch");
+const VALUE: PCWSTR = w!("Shore");
 
 /// The Run value for `exe`: the quoted path (spaces are fine).
 pub fn run_command(exe: &Path) -> String {
@@ -57,7 +57,8 @@ pub fn remove() -> windows::core::Result<()> {
     unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, VALUE) }.ok()
 }
 
-fn read() -> Option<String> {
+/// What Windows starts at sign-in for us, if anything.
+pub fn read() -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
     let r = unsafe {
@@ -76,7 +77,7 @@ mod tests {
 
     #[test]
     fn run_command_quotes_the_exe_path() {
-        assert_eq!(run_command(Path::new(r"E:\My Apps\pixelperch.exe")), r#""E:\My Apps\pixelperch.exe""#);
+        assert_eq!(run_command(Path::new(r"E:\My Apps\shore.exe")), r#""E:\My Apps\shore.exe""#);
     }
 
     #[test]

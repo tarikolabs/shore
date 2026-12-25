@@ -1,10 +1,10 @@
-# PixelPerch translations: Français (French) (fr)
+# Shore translations: Français (French) (fr)
 #
 # One entry per line: the English text, exactly as in keys.txt, then ONE TAB, then the translation.
 # Keep every {} : a number or a name goes there. You may move it within the sentence,
 # or write {0}, {1}... to put the values in another order.
 # Lines starting with # are comments. Text with no line here shows in English.
-# Don't translate PixelPerch, Windows, or names of other products.
+# Don't translate Shore, Windows, or names of other products.
 +{} background	+{} en arrière-plan
 +{} more	+{} autres
 0 min	0 min
@@ -12,7 +12,6 @@
 7 days	7 jours
 A note before events	Une alerte avant les événements
 A thin strip at the end of the dock	Une fine bande au bout du dock
-AI	IA
 About this PC	Informations système
 Accent colour	Couleur d'accentuation
 Accessibility	Accessibilité
@@ -26,7 +25,6 @@ Allow it in Windows Settings › Privacy & security › Notifications	Autorisez-
 Alt+Space	Alt+Espace
 Always	Toujours
 Animation speed	Vitesse d'animation
-Anime	Anime
 App	Application
 Appearance	Apparence
 Apps listed in the Task Manager tab	Applications de l'onglet Gestionnaire des tâches
@@ -87,7 +85,6 @@ Closing…	Fermeture…
 Cloudy	Nuageux
 Color filters	Filtres de couleur
 Colors	Couleurs
-Colours of the island	Couleurs de l'îlot
 Connect	Se connecter
 Connected	Connecté
 Connected, secured	Connecté, sécurisé
@@ -163,7 +160,6 @@ Gap from top	Écart du haut
 General	Général
 Get LibreOffice	Obtenir LibreOffice
 Getting today's pictures…	Récupération des images du jour…
-Ghibli	Ghibli
 GitHub couldn't be asked	Impossible de contacter GitHub
 Glass	Verre
 Google Calendar, Outlook or Todoist, by their secret link	Google Agenda, Outlook ou Todoist, via leur lien secret
@@ -229,7 +225,6 @@ Live captions	Sous-titres en direct
 Loading controls…	Chargement des contrôles…
 Location	Localisation
 Lock screen	Écran de verrouillage
-Look for updates	Rechercher les mises à jour
 Looking outside…	Coup d'œil dehors…
 Looking…	Recherche…
 Looking… Windows may ask for your location first	Recherche… Windows peut d'abord demander votre position
@@ -247,7 +242,6 @@ Microphone is muted	Microphone coupé
 Microphone mute	Micro coupé
 Microphone on the dock	Microphone sur le dock
 Minimal	Minimaliste
-Mirror Windows notifications in the island	Reproduire les notifications Windows dans l'îlot
 Mobile hotspot	Point d'accès mobile
 Mobile hotspot isn't available on this connection	Point d'accès mobile indisponible sur cette connexion
 Mono audio	Audio mono
@@ -263,7 +257,6 @@ Move	Déplacer
 Multitasking	Multitâche
 Music	Musique
 Muted	Muet
-Muted apps	Applications en sourdine
 NET	RÉSEAU
 Narrator	Narrateur
 Nature	Nature
@@ -272,7 +265,6 @@ Needs Office or LibreOffice (free)	Nécessite Office ou LibreOffice (gratuit)
 Needs a password: opening Windows' Wi-Fi list	Mot de passe requis : ouverture de la liste Wi-Fi de Windows
 Network and internet	Réseau et Internet
 New note	Nouvelle note
-New notifications drop down from the island	Les nouvelles notifications descendent de l'îlot
 New notifications from your apps show up here	Les nouvelles notifications de vos applications s'affichent ici
 New wallpaper every day	Nouveau fond d'écran chaque jour
 Next to the original, which is unchanged	À côté de l'original, qui reste intact
@@ -315,8 +307,6 @@ Notifications aren't set up: {}. You can do it later in the Notifications tab.	N
 Notifications couldn't be set up: {}	Impossible de configurer les notifications : {}
 Notifications in the island	Notifications dans l'îlot
 Notifications need your permission	Les notifications nécessitent votre autorisation
-Notifications: not set up yet: see the Notifications tab	Notifications : pas encore configurées, voir l'onglet Notifications
-Notifications: set up	Notifications : configurées
 Ocean	Océan
 Of the words in the island, the dock and Settings	Des textes de l'îlot, du dock et des Paramètres
 Off	Désactivé
@@ -325,18 +315,17 @@ Office couldn't be started	Impossible de démarrer Office
 Office couldn't convert that file	Office n'a pas pu convertir ce fichier
 Office took too long	Office a mis trop de temps
 On	Activé
-On GitHub, every 10 minutes; they are installed when you say so	Sur GitHub, toutes les 10 minutes ; installées quand vous le décidez
 On the island, 10 minutes before each one starts	Sur l'îlot, 10 minutes avant chaque début
 On the left, under “Settings for my calendars”, pick a calendar.	À gauche, sous « Paramètres de mes agendas », choisissez un agenda.
 One moment	Un instant
 Only icons on the buttons	Uniquement les icônes sur les boutons
-Only read: PixelPerch never changes your calendar.	Lecture seule : PixelPerch ne modifie jamais votre calendrier.
+Only read: Shore never changes your calendar.	Lecture seule : Shore ne modifie jamais votre calendrier.
 Only that screen's	Celles de cet écran
 Opacity	Opacité
 Open	Ouvrir
 Open Google Calendar's settings with the button below.	Ouvrez les paramètres de Google Agenda avec le bouton ci-dessous.
 Open Outlook's shared calendar settings with the button below.	Ouvrez les paramètres des calendriers partagés d'Outlook avec le bouton ci-dessous.
-Open PixelPerch when you sign in	Ouvrir PixelPerch à l'ouverture de session
+Open Shore when you sign in	Ouvrir Shore à l'ouverture de session
 Open Todoist's integration settings with the button below.	Ouvrez les paramètres d'intégration de Todoist avec le bouton ci-dessous.
 Open after hovering	Délai avant ouverture
 Open config file	Ouvrir le fichier de configuration
@@ -345,7 +334,6 @@ Open data folder	Ouvrir le dossier de données
 Open height	Hauteur (ouvert)
 Open width	Largeur (ouvert)
 Open {}	Ouvrir {}
-Opens Windows' search	Ouvre la recherche Windows
 Opens the Search tab from any app	Ouvre l'onglet Recherche depuis n'importe quelle application
 Over maximised windows	Sur les fenêtres agrandies
 PC screen only	Écran du PC uniquement
@@ -356,20 +344,19 @@ Paste on click	Coller au clic
 Pause notch	Suspendre l'encoche
 Paused	En pause
 Permission wasn't given	Autorisation refusée
-Photos	Photos
 Pick an area or a window, from any app	Choisissez une zone ou une fenêtre, depuis n'importe quelle application
 Pin to taskbar	Épingler à la barre des tâches
 Pinned items are always kept	Les éléments épinglés sont toujours conservés
-PixelPerch Settings	Paramètres de PixelPerch
-PixelPerch Setup	Installation de PixelPerch
-PixelPerch is removed	PixelPerch a été supprimé
-PixelPerch is running	PixelPerch est en cours d'exécution
-PixelPerch is still in use: {}	PixelPerch est toujours utilisé : {}
-PixelPerch is still running and couldn't be closed: {}	PixelPerch est toujours en cours d'exécution et n'a pas pu être fermé : {}
-PixelPerch isn't in that folder any more	PixelPerch n'est plus dans ce dossier
-PixelPerch needs Windows 11.	PixelPerch nécessite Windows 11.
-PixelPerch's controls on the island, or Windows' quick settings	Les contrôles PixelPerch sur l'îlot, ou les paramètres rapides de Windows
-PixelPerch's own dock	Le dock de PixelPerch
+Shore Settings	Paramètres de Shore
+Shore Setup	Installation de Shore
+Shore is removed	Shore a été supprimé
+Shore is running	Shore est en cours d'exécution
+Shore is still in use: {}	Shore est toujours utilisé : {}
+Shore is still running and couldn't be closed: {}	Shore est toujours en cours d'exécution et n'a pas pu être fermé : {}
+Shore isn't in that folder any more	Shore n'est plus dans ce dossier
+Shore needs Windows 11.	Shore nécessite Windows 11.
+Shore's controls on the island, or Windows' quick settings	Les contrôles Shore sur l'îlot, ou les paramètres rapides de Windows
+Shore's own dock	Le dock de Shore
 Popup time	Durée des popups
 Popups	Popups
 Power and battery	Alimentation et batterie
@@ -390,8 +377,8 @@ Recovery	Récupération
 Reminder	Rappel
 Remote Desktop	Bureau à distance
 Remove	Supprimer
-Remove PixelPerch	Supprimer PixelPerch
-Remove PixelPerch from this PC?	Supprimer PixelPerch de ce PC ?
+Remove Shore	Supprimer Shore
+Remove Shore from this PC?	Supprimer Shore de ce PC ?
 Removing. Windows may ask for your permission…	Suppression. Windows peut vous demander l'autorisation…
 Rest the pointer on the island at the top of the screen to open it. It starts with Windows; that and everything else is in its Settings.	Placez le pointeur sur l'îlot en haut de l'écran pour l'ouvrir. Il démarre avec Windows ; ce réglage et tous les autres sont dans ses Paramètres.
 Restart	Redémarrer
@@ -426,7 +413,6 @@ Show desktop	Afficher le Bureau
 Show hidden icons	Afficher les icônes cachées
 Show it	Afficher
 Show notch	Afficher l'encoche
-Show notifications	Afficher les notifications
 Show tray icon	Afficher l'icône de notification
 Showers	Averses
 Shows when it's muted or in use; a click opens its settings	Visible si le micro est coupé ou utilisé. Cliquez pour ouvrir ses paramètres
@@ -446,7 +432,6 @@ Start	Démarrer
 Start settings	Paramètres de Démarrer
 Start with Windows	Lancer avec Windows
 Startup apps	Applications de démarrage
-Startup, updates and where the island shows	Démarrage, mises à jour et emplacement de l'îlot
 Sticky keys	Touches rémanentes
 Sticky keys aren't available	Touches rémanentes indisponibles
 Stopped; the rest wasn't converted	Arrêté ; le reste n'a pas été converti
@@ -479,7 +464,6 @@ That time is over	Cette heure est passée
 The dock sits in the middle of this edge	Le dock se place au milieu de ce bord
 The last ones show here	Vos captures récentes s’affichent ici
 The link didn't answer: check the internet connection, or copy it again.	Le lien ne répond pas : vérifiez la connexion Internet ou copiez-le à nouveau.
-The notch already shows the time when nothing is playing	L'encoche affiche déjà l'heure quand rien n'est en lecture
 The picture service didn't answer	Le service d'images ne répond pas
 The shelf is full	L'étagère est pleine
 The update couldn't be put in place. Nothing has changed.	Impossible d'installer la mise à jour. Rien n'a changé.
@@ -487,7 +471,6 @@ The update is being fetched again	La mise à jour est à nouveau téléchargée
 The weather service didn't answer	Le service météo ne répond pas
 The window couldn't be opened.	Impossible d'ouvrir la fenêtre.
 Theme	Thème
-Theme, shape and size of the island	Thème, forme et taille de l'îlot
 Themes	Thèmes
 Themes without an accent of their own use it, and follow when it changes	Les thèmes sans accent propre l'utilisent et la suivent quand elle change
 Then go to another folder or app and drag them out again	Puis allez dans un autre dossier ou une autre application et faites-les glisser à nouveau
@@ -495,14 +478,13 @@ There is no room for the pictures	Pas assez de place pour les images
 There is no room to work in	Impossible de créer le dossier temporaire
 There is no update	Aucune mise à jour
 There is no wallpaper of your own to go back to	Aucun fond d'écran personnel à restaurer
-These never pop up	Les notifications de ces applications ne surgissent pas dans l’îlot
 Thin line	Ligne fine
 Thin line thickness	Épaisseur de la ligne fine
 This file can't be made into that format	Ce fichier ne peut pas être converti dans ce format
 This file can't be read: {}	Ce fichier est illisible : {}
 This file couldn't be converted	Impossible de convertir ce fichier
 This file isn't whole ({} names)	Ce fichier est incomplet ({} noms)
-This is PixelPerch {}	Voici PixelPerch {}
+This is Shore {}	Voici Shore {}
 This is the newest	C'est la version la plus récente
 This needs Microsoft Office or LibreOffice	Microsoft Office ou LibreOffice est nécessaire
 Thunderstorm	Orage
@@ -535,12 +517,10 @@ Unread badges	Badges non lus
 Until {}	Jusqu'à {}
 Untitled window	Fenêtre sans titre
 Up to 8 calendars can be followed.	Vous pouvez suivre jusqu'à 8 calendriers.
-Update	Mettre à jour
 Update ready	Mise à jour prête
 Updated	Mis à jour
-Updates	Mises à jour
 Updates come from the Microsoft Store	Les mises à jour viennent du Microsoft Store
-Use PixelPerch's taskbar	Utiliser la barre des tâches de PixelPerch
+Use Shore's taskbar	Utiliser la barre des tâches de Shore
 VPN	VPN
 Version {}	Version {}
 Violet	Violet
@@ -552,11 +532,10 @@ Wallpaper	Fond d'écran
 Wallpapers	Fonds d'écran
 Weather	Météo
 What drops down from the island	Ce qui descend de l'îlot
-What the closed island shows	Ce qu'affiche l'îlot fermé
 What you copy, kept for later	Ce que vous copiez, gardé pour plus tard
 Whatever you start shows up here	Tout ce que vous lancez apparaît ici
 When nothing is playing	Quand rien n'est en lecture
-Where PixelPerch goes	Dossier d'installation de PixelPerch
+Where Shore goes	Dossier d'installation de Shore
 Where things are kept, and the version	Emplacement des données et version
 Which monitor shows the island	Écran qui affiche l'îlot
 Which tabs the open island has, and their keys	Onglets de l'îlot ouvert et leurs raccourcis
@@ -569,7 +548,7 @@ Windows Security	Sécurité Windows
 Windows Update	Windows Update
 Windows accent colour	Couleur d'accentuation de Windows
 Windows asks for your permission once	Windows vous demande l'autorisation une seule fois
-Windows asks once; PixelPerch then restarts	Windows demande une fois ; PixelPerch redémarre ensuite
+Windows asks once; Shore then restarts	Windows demande une fois ; Shore redémarre ensuite
 Windows behind don't show through; music colours still do	Les fenêtres derrière ne transparaissent pas ; les couleurs de la musique, si
 Windows can't read that picture	Windows ne peut pas lire cette image
 Windows couldn't join {}	Windows n'a pas pu se connecter à {}
@@ -583,7 +562,6 @@ Windows didn't turn {} on	Windows n'a pas activé {}
 Windows has no support for this file's format	Windows ne prend pas en charge le format de ce fichier
 Windows hasn't found your Bluetooth devices. If its own Bluetooth page keeps searching too, Windows can look for the problem.	Windows n'a pas trouvé vos appareils Bluetooth. Si sa propre page Bluetooth continue aussi de chercher, Windows peut rechercher le problème.
 Windows kept {} on	Windows a laissé {} activé
-Windows notifications in the island	Notifications Windows dans l'îlot
 Windows refused the change	Windows a refusé la modification
 Windows refused the change ({})	Windows a refusé la modification ({})
 Windows' folder wasn't found	Le dossier de Windows est introuvable
@@ -683,29 +661,17 @@ Their copies stay out of the history	Le contenu copié depuis ces applications n
 None. Use the button on a clipboard item to skip its app.	Aucune. Pour exclure une application, utilisez le bouton de l’un de ses éléments dans le presse-papiers.
 Ready to paste; each one is saved in your Screenshots folder too	Prêtes à coller ; chacune est aussi enregistrée dans votre dossier Captures d'écran
 Without it, right-click the island for Settings and Quit	Sans elle, clic droit sur l'île pour Paramètres et Quitter
-AI apps on this PC, a website, or any program	Apps d'IA sur ce PC, un site web ou n'importe quel programme
 Add a task, e.g. Pay rent friday	Ajouter une tâche, ex. Payer le loyer 18:00
 Add your own	Ajouter les vôtres
 Apps show up here once they play something.	Les apps apparaissent ici dès qu'elles lisent quelque chose.
-Assistants	Assistants
 Automatic	Automatique
-Click one to show or hide it in the AI tab	Cliquez sur un assistant pour l’afficher ou le masquer dans l’onglet IA
 Click to add	Cliquer pour ajouter
-It is in the AI tab already.	Cet assistant figure déjà dans l’onglet IA.
 Looking for apps on this PC…	Recherche des apps sur ce PC…
-No AI apps found on this PC.	Aucune app d'IA trouvée sur ce PC.
 Nothing to do	Rien à faire
-Or copy a website's link or a program's path, then press Paste link.	Ou copiez le lien d'un site web ou le chemin d'un programme, puis appuyez sur Coller le lien.
 Player to follow	Lecteur préféré
-The AI tab is full: hide one to add another.	L’onglet IA est plein. Masquez un assistant pour en ajouter un autre.
-The clipboard has no link or program path.	Le presse-papiers ne contient ni lien ni chemin de programme.
 The one playing	Lecteur actif
 Website	Site web
 When several apps have music, the island shows this one	Si plusieurs applications diffusent de la musique, l’îlot affiche le lecteur choisi
-Which assistants the AI tab shows	Les assistants que montre l'onglet IA
-Pop up when Windows' banners are off	Afficher les alertes même sans bannière Windows
-Turn off an app's banners in Windows to see it only here	Désactivez les bannières de l’application dans Windows pour voir ses alertes uniquement dans l’îlot
-Support PixelPerch	Soutenir PixelPerch
 Start on the dock	Démarrer sur le dock
 Off: the Windows key still opens Start	Désactivé : la touche Windows ouvre toujours Démarrer
 Todo	Tâches
